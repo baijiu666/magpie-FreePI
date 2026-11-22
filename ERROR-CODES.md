@@ -36,10 +36,13 @@
 |---|---|---|
 | `200` | 原样 `Response` | 流式 body 不读，直接交给宿主 |
 | `401` | `401 session_expired` | 让 magpie 标记这个账号 |
-| `429` + `code: "concurrent"` | 短退避重试 3 次；仍失败 → `429 rate_limited` | 不换号是插件的事，换号是宿主的事 |
-| `409` + `code: "concurrent_session"` | `/session/reset` 后重试 2 次；仍失败 → `429 rate_limited` | reset 失败也继续重试 |
-| `402/403` + `code: "ads_required"` | 同步补刷广告后重试 1 次；仍失败 → `429 rate_limited` | 补刷失败不阻塞错误出口 |
-| `402`（其它 code） | `429 rate_limited` | 免费额度用尽；429 才会让宿主换号 |
+| `429` + `code: "concurrent"` | 短退避重试 3 次；仍失败 → `429 rate_limited` | 上游 `Retry-After` 超过 2 秒时直接回 429，让宿主换号 |
+| `409/429` + `code: "concurrent_session"` | `/session/reset` 后重试 2 次；仍失败 → `429 rate_limited` | reset 失败也继续重试 |
+| `402/403/429` + `code: "ads_required"` | 同步补刷广告后重试 1 次；仍失败 → `429 rate_limited` | 补刷失败不阻塞错误出口 |
+| `402`（其它 code） | `429 rate_limited` | 免费额度用尽；沿用 `retry_after_seconds` / `clears_at` |
+| `403` + `model_requires_credits` / `premium_allowance` / `reward_required` | `429 rate_limited` | 账号级额度/资格问题，换号可能解决 |
+| `403` + `consent_required` | `401 session_expired` | 重新登录会重新提交 consent |
+| `426` 或 `code: "upgrade_required"` | `503 upstream_unavailable` | 插件客户端版本过旧，提示更新 magpie-FreePI |
 | `400`（上游参数错） | 原样透传 | 保留厂商 message |
 | 网络错误 | `503 upstream_unavailable` | 可重试 |
 | `AbortError` / `TimeoutError` | `504 upstream_timeout` | 可重试 |

@@ -3,7 +3,7 @@
 //
 //   FREEPI_TOKEN=eyJ... node scripts/probe-live.mjs
 //   node scripts/probe-live.mjs --token eyJ...
-//   node scripts/probe-live.mjs --accounts D:\AI\magpie\freepi-proxy\accounts.json
+//   node scripts/probe-live.mjs --accounts <accounts.json | plugin-auth.json>
 //
 // 做三件事：/me 读账号、强制刷一轮广告、发一条 8 token 的对话。
 // 全部 200 才算通过；任何一步失败退出码 1。
@@ -23,16 +23,22 @@ let token = normalizeToken(process.env.FREEPI_TOKEN || argOf("--token"))
 const accountsPath = argOf("--accounts")
 if (!token && accountsPath) {
   try {
-    const list = JSON.parse(fs.readFileSync(accountsPath, "utf8"))
-    token = normalizeToken(list?.[0]?.token)
-    if (token) console.log(`从 ${accountsPath} 读到 ${list.length} 个账号，使用第 1 个`)
+    const parsed = JSON.parse(fs.readFileSync(accountsPath, "utf8"))
+    if (Array.isArray(parsed)) {
+      token = normalizeToken(parsed?.[0]?.token)
+      if (token) console.log(`从 ${accountsPath} 读到 ${parsed.length} 个账号，使用第 1 个`)
+    } else {
+      const entry = parsed?.freepi ?? Object.entries(parsed ?? {}).find(([key]) => key.startsWith("freepi"))?.[1]
+      token = normalizeToken(entry?.access || entry?.key)
+      if (token) console.log(`从 ${accountsPath} 读到 Magpie 登录态`)
+    }
   } catch (error) {
     console.error(`读 ${accountsPath} 失败：${error.message}`)
     process.exit(2)
   }
 }
 if (!token) {
-  console.error("缺 token：设 FREEPI_TOKEN，或传 --token / --accounts <accounts.json>")
+  console.error("缺 token：设 FREEPI_TOKEN，或传 --token / --accounts <accounts.json | plugin-auth.json>")
   process.exit(2)
 }
 console.log(`token: ${token.slice(0, 12)}…（${token.length} 字符）`)
@@ -49,13 +55,19 @@ console.log(`/me 200  handle=${profile.handle ?? "?"} tier=${profile.tier ?? "?"
   + `credits=${profile.remaining_credits_today ?? "?"}/${profile.allowance_credits ?? "?"}`)
 
 const keeper = createAdKeeper({ client })
-const ads = await keeper.force({ access: token, uid: profile.user_id })
+const auth = { access: token, uid: profile.user_id }
+const ads = await keeper.force(auth)
 console.log(`ads ${ads?.ok ? "ok" : "FAILED"}${ads?.error ? `：${ads.error}` : ""}`)
 
 const res = await client.chat({
   token,
   stream: false,
-  headers: { "x-client-version": CLIENT_VERSION, "x-ad-context": "none" },
+  headers: {
+    "x-session-id": keeper.sessionFor(auth),
+    "x-client-version": CLIENT_VERSION,
+    "x-ad-context": "none",
+    "x-turn-id": keeper.turnIdFor(auth),
+  },
   bodyText: JSON.stringify({
     model: "deepseek-v4.1-flash",
     messages: [{ role: "user", content: "Reply with the single word OK." }],

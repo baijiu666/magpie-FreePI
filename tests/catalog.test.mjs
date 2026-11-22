@@ -14,10 +14,10 @@ import { catalogName, createCatalogReader, entryFromCatalog, modelsFromCatalog }
 
 const FREE_IDS = ["deepseek-v4.1-flash", "deepseek-v4-flash", "glm-5.3-flash", "particle"]
 
-test("静态兜底表与 /client-version 的可用模型一致（18 条）", () => {
+test("静态兜底表与 /client-version 的可用模型一致（28 条）", () => {
   const config = modelsForConfig()
   const provider = modelsForProvider()
-  assert.equal(Object.keys(config).length, 18)
+  assert.equal(MODEL_DEFS.length, 28)
   assert.equal(Object.keys(config).length, MODEL_DEFS.length)
   assert.deepEqual(Object.keys(provider).sort(), Object.keys(config).sort())
   assert.equal(new Set(MODEL_DEFS.map((d) => d.id)).size, MODEL_DEFS.length, "id 不能重复")
@@ -124,7 +124,7 @@ test("catalogName 清理官方 name 里的用量后缀", () => {
   )
 })
 
-test("createCatalogReader：缓存、失败回退、并发合并", async () => {
+test("createCatalogReader：缓存、stale 回退、失败负缓存、并发合并", async () => {
   let calls = 0
   let fail = false
   const client = {
@@ -138,7 +138,7 @@ test("createCatalogReader：缓存、失败回退、并发合并", async () => {
     },
   }
   let clock = 0
-  const reader = createCatalogReader({ client, ttlMs: 1000, now: () => clock })
+  const reader = createCatalogReader({ client, ttlMs: 1000, failureTtlMs: 1000, now: () => clock })
   const auth = { access: "tok" }
 
   const [a, b] = await Promise.all([reader.read(auth), reader.read(auth)])
@@ -150,15 +150,25 @@ test("createCatalogReader：缓存、失败回退、并发合并", async () => {
   await reader.read(auth)
   assert.equal(calls, 1, "TTL 内走缓存")
 
+  // 过期但仍有旧表：先回旧表，刷新在后台跑；失败后 30 秒内不再阻塞。
   clock = 2000
   fail = true
   const fallback = await reader.read(auth)
   assert.equal(Object.keys(fallback).length, 1, "失败回上次成功的表")
+  await new Promise((resolve) => setTimeout(resolve, 0))
+  const callsAfterFailure = calls
 
-  clock = 5000
-  fail = true
-  reader.clear("tok")
-  assert.equal(await reader.read(auth), null, "没有缓存时返回 null 让调用方用静态兜底")
+  clock = 2500
+  const negative = await reader.read(auth)
+  assert.equal(Object.keys(negative).length, 1)
+  assert.equal(calls, callsAfterFailure, "失败 TTL 内不再请求 /client-version")
+
+  // 没有旧表时返回 null，让调用方用静态兜底；同样有失败负缓存。
+  const empty = createCatalogReader({ client, ttlMs: 1000, failureTtlMs: 1000, now: () => clock })
+  assert.equal(await empty.read({ access: "other" }), null)
+  const callsAfterEmptyFailure = calls
+  assert.equal(await empty.read({ access: "other" }), null)
+  assert.equal(calls, callsAfterEmptyFailure)
 })
 
 test("stripModelPrefix 去掉 magpie 的 provider 前缀", () => {

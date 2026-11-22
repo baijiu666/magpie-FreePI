@@ -2,6 +2,7 @@ import test from "node:test"
 import assert from "node:assert/strict"
 
 import { createRelay } from "../src/relay.mjs"
+import { MODEL_DEFS } from "../src/provider.mjs"
 import { json, sse } from "./helpers.mjs"
 
 const CHAT_URL = "https://api.freepi.ai/v1/chat/completions"
@@ -68,7 +69,7 @@ test("/models 由插件自己回答，不打上游", async () => {
   assert.equal(res.status, 200)
   const body = await res.json()
   assert.equal(body.object, "list")
-  assert.equal(body.data.length, 18)
+  assert.equal(body.data.length, MODEL_DEFS.length)
   assert.equal(client.chatCalls.length, 0)
 })
 
@@ -173,8 +174,10 @@ test("403 model_requires_credits → 429（换一个账号可能就能用）", a
   assert.equal(client.chatCalls.length, 1)
 })
 
-test("402 额度耗尽 → 429（可换号），不落不可重试的 502", async () => {
-  const client = clientFrom([json({ code: "insufficient_credits", message: "no credits" }, 402)])
+test("402 额度耗尽 → 429（可换号），沿用上游 retry_after_seconds", async () => {
+  const client = clientFrom([
+    json({ code: "insufficient_credits", message: "no credits", retry_after_seconds: 120 }, 402),
+  ])
   const { fetch: relay } = relayFor(client)
 
   const res = await relay(CHAT_URL, chatInit({ model: "particle", messages: [] }))
@@ -182,6 +185,53 @@ test("402 额度耗尽 → 429（可换号），不落不可重试的 502", asyn
   const body = await res.json()
   assert.equal(body.error.code, "rate_limited")
   assert.match(body.error.message, /免费额度已用尽/u)
+  assert.equal(res.headers.get("retry-after"), "120")
+  assert.equal(client.chatCalls.length, 1)
+})
+
+test("426 / upgrade_required → 503，提示更新客户端而不是裸 426", async () => {
+  const client = clientFrom([
+    json({ code: "upgrade_required", message: "your free-pi-cli is out of date" }, 426),
+  ])
+  const { fetch: relay } = relayFor(client)
+
+  const res = await relay(CHAT_URL, chatInit({ model: "particle", messages: [] }))
+  assert.equal(res.status, 503)
+  const body = await res.json()
+  assert.equal(body.error.code, "upstream_unavailable")
+  assert.match(body.error.message, /更新客户端版本/u)
+  assert.match(body.error.message, /0\.6\.23/u)
+  assert.equal(res.headers.get("retry-after"), "3600")
+})
+
+test("403 premium_allowance / reward_required 也按账号级 429 处理", async () => {
+  for (const code of ["premium_allowance", "reward_required"]) {
+    const client = clientFrom([json({ code, message: "switch to the default model" }, 403)])
+    const { fetch: relay } = relayFor(client)
+    const res = await relay(CHAT_URL, chatInit({ model: "kimi-k3.1-pro", messages: [] }))
+    assert.equal(res.status, 429, code)
+    assert.equal((await res.json()).error.code, "rate_limited", code)
+  }
+})
+
+test("403 consent_required → 401 session_expired（重新登录会重新提交 consent）", async () => {
+  const client = clientFrom([json({ code: "consent_required" }, 403)])
+  const { fetch: relay } = relayFor(client)
+
+  const res = await relay(CHAT_URL, chatInit({ model: "particle", messages: [] }))
+  assert.equal(res.status, 401)
+  const body = await res.json()
+  assert.equal(body.error.code, "session_expired")
+  assert.match(body.error.message, /同意条款/u)
+})
+
+test("429 concurrent 带很长的 Retry-After：直接回 429，不在插件里等", async () => {
+  const client = clientFrom([json({ code: "concurrent", message: "one request" }, 429, { "retry-after": "30" })])
+  const { fetch: relay } = relayFor(client)
+
+  const res = await relay(CHAT_URL, chatInit({ model: "particle", messages: [] }))
+  assert.equal(res.status, 429)
+  assert.equal(res.headers.get("retry-after"), "30")
   assert.equal(client.chatCalls.length, 1)
 })
 

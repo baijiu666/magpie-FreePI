@@ -1,11 +1,13 @@
 // magpie-FreePI —— free-pi（freepi.ai）免费模型池的 magpie 插件。
 //
-// 上游是 OpenAI 兼容的反代，但免费额度靠两类额外动作维持：
-//   ① 每 150 秒看两条广告并上报曝光（src/ads.mjs）
+// 上游是 OpenAI 兼容的反代，但免费额度靠额外动作维持：
+//   ① 按 CLI 的 turn 节奏看广告并上报曝光（src/ads.mjs）
 //   ② 同一账号同时只允许一个请求，卡住时 /session/reset（src/relay.mjs）
 // 本插件把这两件事都放在进程内完成，不再需要 freepi-proxy 的 Python 进程。
 //
 // index.mjs 只做钩子的装配，协议实现全在 src/。
+
+import { createRequire } from "node:module"
 
 import {
   BASE,
@@ -24,7 +26,7 @@ import { createUsageReader } from "./src/usage.mjs"
 import { createCatalogReader } from "./src/catalog.mjs"
 import { createRelay } from "./src/relay.mjs"
 
-const VERSION = "0.1.8"
+const VERSION = createRequire(import.meta.url)("./package.json").version
 
 function errorText(error) {
   return String(error?.message ?? error ?? "登录失败")
@@ -38,6 +40,14 @@ export const FreePiPlugin = async (_ctx = {}, options = {}) => {
   const usageReader = createUsageReader({ client, adKeeper })
   const catalogReader = createCatalogReader({ client })
   const complete = (token) => completeLogin(token, { client, adKeeper })
+  // 两种登录方式只差「怎么拿到 token」；callback 的 try/catch 只写一份。
+  const loginCallback = (loadToken) => async (_value, { signal } = {}) => {
+    try {
+      return await complete(await loadToken(signal))
+    } catch (error) {
+      return { type: "failed", error: errorText(error) }
+    }
+  }
 
   return {
     // ═══ ① provider 与静态模型表 ═══════════════════════════════════════
@@ -73,11 +83,10 @@ export const FreePiPlugin = async (_ctx = {}, options = {}) => {
            */
           async authorize() {
             const flow = await startDeviceFlow({ client })
-            // CLI 的顺序：设备码会话建立后立刻提交 consent，再轮询 token。
-            const consent = await client.consent(flow.sessionId, CONSENT_VERSION)
-            if (consent.status !== 200) {
-              throw new Error(`提交 free-pi 条款同意失败：HTTP ${consent.status}`)
-            }
+            // CLI 的顺序是「先 consent 再轮询」；consent 与用户打开 GitHub 并行，
+            // 不阻塞把授权 URL 交给 magpie。
+            const consent = client.consent(flow.sessionId, CONSENT_VERSION)
+            consent.catch(() => {})
             return {
               url: flow.verificationUriComplete || flow.verificationUri,
               opened: false,
@@ -85,14 +94,13 @@ export const FreePiPlugin = async (_ctx = {}, options = {}) => {
               instructions: flow.userCode
                 ? `已打开 GitHub 授权页：输入代码 ${flow.userCode} 并确认。授权后会自动完成登录，不需要回来粘贴任何东西。`
                 : "请在打开的 GitHub 页面完成授权；完成后会自动登录。",
-              async callback(_value, { signal } = {}) {
-                try {
-                  const token = await flow.waitForToken({ signal })
-                  return await complete(token)
-                } catch (error) {
-                  return { type: "failed", error: errorText(error) }
+              callback: loginCallback(async (signal) => {
+                const res = await consent
+                if (res.status !== 200) {
+                  throw new Error(`提交 free-pi 条款同意失败：HTTP ${res.status}`)
                 }
-              },
+                return flow.waitForToken({ signal })
+              }),
             }
           },
         },
@@ -100,12 +108,12 @@ export const FreePiPlugin = async (_ctx = {}, options = {}) => {
         {
           type: "oauth",
           label: "粘贴 Bearer token",
-          // 手里已经有 token（例如从 freepi-proxy/accounts.json 拷出来的）时用这条。
+          // 手里已经有 token（例如从官方 CLI 保存的凭据里拷出来的）时用这条。
           get prompts() {
             return [{
               type: "text",
               key: "token",
-              message: "粘贴 free-pi 的 Bearer token（accounts.json 里的 token 字段）",
+              message: "粘贴 free-pi 的 Bearer token",
               placeholder: "eyJhbGciOiJIUzI1NiJ9...",
               validate: (value) => (String(value ?? "").trim().length >= 20 ? undefined : "token 太短"),
             }]
@@ -119,13 +127,7 @@ export const FreePiPlugin = async (_ctx = {}, options = {}) => {
               opened: true,
               method: "auto",
               instructions: "正在向 free-pi 验证 token…",
-              async callback() {
-                try {
-                  return await complete(token)
-                } catch (error) {
-                  return { type: "failed", error: errorText(error) }
-                }
-              },
+              callback: loginCallback(async () => token),
             }
           },
         },
@@ -159,7 +161,6 @@ export const FreePiPlugin = async (_ctx = {}, options = {}) => {
         } catch {
           return { error: "读取登录态失败", windows: [] }
         }
-        if (!tokenOf(auth)) return { error: "未登录", windows: [] }
         return usageReader.read(auth)
       },
     },
@@ -169,11 +170,7 @@ export const FreePiPlugin = async (_ctx = {}, options = {}) => {
       id: PROVIDER,
       async models(_fallback, { auth } = {}) {
         if (auth && tokenOf(auth)) {
-          try {
-            adKeeper.kick(auth)
-          } catch {
-            // 登记失败不影响目录
-          }
+          adKeeper.kick(auth)
           // 官方 CLI 的目录：GET /client-version。失败才回静态兜底。
           const models = await catalogReader.read(auth)
           if (models && Object.keys(models).length > 0) return models

@@ -67,15 +67,10 @@ test("completeLogin 用 handle 当名字，UUID 只进 uid", async () => {
       }
     },
   }
-  let registered = 0
-  let forced = 0
+  let launched = 0
   const adKeeper = {
-    register() {
-      registered += 1
-    },
-    async force() {
-      forced += 1
-      return { ok: true }
+    kick() {
+      launched += 1
     },
   }
 
@@ -87,8 +82,7 @@ test("completeLogin 用 handle 当名字，UUID 只进 uid", async () => {
   assert.equal(result.uid, "225b3da0-718e-4c8b-8c6f-7bb276db403b")
   assert.equal(result.expires, 1_767_760_000_000)
   assert.equal(result.metadata.tier, "young")
-  assert.equal(registered, 1)
-  assert.equal(forced, 1)
+  assert.equal(launched, 1)
 })
 
 test("completeLogin 对 401 抛 sessionExpired，对网络错误抛 upstreamUnavailable", async () => {

@@ -2,6 +2,7 @@ import test from "node:test"
 import assert from "node:assert/strict"
 
 import * as mod from "../index.mjs"
+import { MODEL_DEFS } from "../src/provider.mjs"
 import { json, makeToken, sse } from "./helpers.mjs"
 
 const TOKEN = makeToken({ sub: "uuid-mount" })
@@ -45,7 +46,7 @@ test("config 钩子提供 provider 与完整静态模型表；用户已配置时
   assert.equal(provider.npm, "@ai-sdk/openai-compatible")
   assert.equal(provider.api, "https://api.freepi.ai/v1")
   assert.equal(provider.searches, false)
-  assert.equal(Object.keys(provider.models).length, 18)
+  assert.equal(Object.keys(provider.models).length, MODEL_DEFS.length)
 
   const custom = { provider: { freepi: { name: "自定义", models: { x: { id: "x" } } } } }
   await plugin.config(custom)
@@ -150,9 +151,9 @@ test("粘贴 token 登录：callback 验证后返回 success", async () => {
 test("provider.models 无登录时返回静态兜底目录", async () => {
   const plugin = await mod.FreePiPlugin({}, { fetch: fetchMock().impl })
   const models = await plugin.provider.models(undefined, {})
-  assert.equal(Object.keys(models).length, 18)
+  assert.equal(Object.keys(models).length, MODEL_DEFS.length)
   assert.equal(models["deepseek-v4.1-flash"].free, true)
-  assert.deepEqual(models["deepseek-v4.1-flash"].limit, { context: 200000, output: 8192 })
+  assert.deepEqual(models["deepseek-v4.1-flash"].limit, { context: 200000, output: 32768 })
 })
 
 test("provider.models 有登录时使用 /client-version 的动态目录", async () => {

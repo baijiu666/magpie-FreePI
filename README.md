@@ -4,7 +4,7 @@
 **不需要再跑 Python 反代**：登录、看广告保活、并发会话释放、流式透传都在插件里完成。
 
 > 上游是 OpenAI 兼容接口，但免费额度靠「按用户消息看广告」维持 —— 这正是本插件存在的理由。
-> 它取代同工作区的 `freepi-proxy/freepi_proxy.py`，两者不要同时用同一个 token（会互相抢并发）。
+> 它取代早期的 Python 反代（原 `freepi-proxy/` 已删除）；如果旧反代还在运行，不要同时用同一个 token（会互相抢并发）。
 
 ## 安装
 
@@ -27,7 +27,7 @@ magpie plugin add D:\AI\magpie\magpie-FreePI
 | 方式 | 做什么 | 适合 |
 |---|---|---|
 | **GitHub 设备码登录**（推荐） | magpie 打开 GitHub 授权页并预填代码，授权后自动完成 | 第一次用 free-pi |
-| **粘贴 Bearer token** | 把已有 token 粘进去（例如 `freepi-proxy/accounts.json` 里的 `token` 字段） | 已经在别处登录过 |
+| **粘贴 Bearer token** | 把已有的 free-pi token 粘进去（旧反代 / 官方 CLI 保存的 token） | 已经在别处登录过 |
 
 登录态由 magpie 自己保存（`~/.config/magpie/plugin-auth.json`），插件不落盘任何凭据。
 token 是 90 天 JWT；**上游没有续期端点**，过期后重新登录即可。
@@ -39,11 +39,11 @@ token 是 90 天 JWT；**上游没有续期端点**，过期后重新登录即�
 
 模型表不是写死的：`provider.models` 调用官方 CLI 的 `GET /client-version`（0.6.23）
 拿目录，按官方字段 `free` / `usage_x` / `section` / `note` 生成；拉不到才回退
-`src/provider.mjs` 的 `MODEL_DEFS`（与 2026-11-18 的目录一致，18 个可用模型）。
+`src/provider.mjs` 的 `MODEL_DEFS`（与 2026-11-22 的目录一致，28 个可用模型）。
 
 官方 CLI 的 provider 配置对所有模型一视同仁：
 
-- **上下文 200,000 tokens、最大输出 8,192 tokens**（CLI 的 `CONTEXT_WINDOW` / `MAX_OUTPUT_TOKENS`；
+- **上下文 200,000 tokens、最大输出 32,768 tokens**（CLI 的 `CONTEXT_WINDOW` / `MAX_OUTPUT_TOKENS`；
   网页上写的 1M 是底层模型的原始窗口，不是 free-pi CLI 实际使用的配置）
 - **输入模态按模型真实能力**：`deepseek-v4.1-flash`、`glm-5.3-flash`、`kimi-k3.1-pro`、
   `mimo-v2.6-flash` 支持图片（后两者还支持视频，mimo 还支持音频）；其余 text-only。
@@ -63,6 +63,16 @@ token 是 90 天 JWT；**上游没有续期端点**，过期后重新登录即�
 | `mimo-v2.6-flash` | x0.8 | 文本 / 图片 / 音频 / 视频 | |
 | `qwen3.5-35b-darkbloom` | x2.1 | 文本 | |
 | `deepseek-v4-pro` | x5.9 | 文本 | |
+| `gemini-4-carbon` | x19 | 文本 | |
+| `gemini-4-hydrogen` | x14 | 文本 | |
+| `gemini-4-neon` | x29 | 文本 | |
+| `gpt-6.2-astra` | x51 | 文本 | |
+| `gpt-oss-20b` | x0.3 | 文本 | |
+| `inkling-2-mini` | x0.7 | 文本 | |
+| `ling-3.0-flash` | x0.2 | 文本 | |
+| `ling-3.1-flash` | x0.4 | 文本 | |
+| `qwen3.7-flash` | x0.9 | 文本 | |
+| `solar-mini-4` | x0.4 | 文本 | |
 | `abliterated-large-flash` | x20 | 文本 | Defense |
 | `deepseek-v4.1-flash-abliterated` | x20 | 文本 | Defense |
 | `gemma-4-uncensored` | x20 | 文本 | Defense |
@@ -79,7 +89,7 @@ token 是 90 天 JWT；**上游没有续期端点**，过期后重新登录即�
 
 | 反代里的能力 | 插件里的实现 |
 |---|---|
-| 广告按 CLI 的 turn 节奏 | 启动/每个用户消息一条 banner；每 5 个用户轮次一条 inline；Gravity banner 跳过 inline |
+| 广告按 CLI 的 turn 节奏 | 启动一条 launch banner；第一条用户消息复用它；之后每个用户消息一条 banner；每 5 个用户轮次一条 inline；Gravity banner 跳过 inline |
 | Gravity 广告的 `imp_url` | 先 GET 一次外部曝光地址，再上报 `imp_fired: true`（与 CLI 一致） |
 | 官方模型目录 | `src/catalog.mjs` 调 `GET /client-version`，按 10 分钟缓存；失败回静态兜底 |
 | 官方 CLI 请求头 | chat 带 `x-session-id` / `x-client-version` / `x-ad-context: none` / `x-turn-id`；广告带 `x-turn-id` |
@@ -101,7 +111,7 @@ token 是 90 天 JWT；**上游没有续期端点**，过期后重新登录即�
 ## 已知限制
 
 - **同一账号同时只能跑 1 个请求**（服务端硬限制）。要给多个 agent 并发，就在 magpie 里多登几个账号。
-- **上下文 200K / 输出 8K**（官方 CLI 的配置）；超长会拿到 `context_ceiling` / `context_too_long`。
+- **上下文 200K / 输出 32K**（官方 CLI 的配置）；超长会拿到 `context_ceiling` / `context_too_long`。
 - 上游要求客户端版本 ≥ **0.6.21**；插件按官方 CLI **0.6.23** 发 `x-client-version`，低于 min 会返回 426 并提示 `npx free-pi-cli@latest`。
 - `kimi-k3.1-pro` 在 `young` 账号上会返回 `403 model_requires_credits`（需要购买 credits 或换
   `established` 账号）。插件把它映射成 429，让 Magpie 自动换一个有资格的账号。
@@ -114,14 +124,14 @@ token 是 90 天 JWT；**上游没有续期端点**，过期后重新登录即�
 ## 自检
 
 ```bash
-npm test          # 59 个单元测试（登录 / 广告 / 重试 / 额度窗口）
+npm test          # 66 个单元测试（登录 / 广告 / 重试 / 额度窗口）
 npm run check     # 交付形状检查（入口唯一函数、模型能力布尔值、无本机路径）
 npm run probe     # 真机探测（会花少量额度）
 
 # probe 需要 token：
 FREEPI_TOKEN=eyJ... node scripts/probe-live.mjs
-# 或从本机反代的账号池读：
-node scripts/probe-live.mjs --accounts D:\AI\magpie\freepi-proxy\accounts.json
+# 或从 Magpie 的登录态 / 旧账号池读：
+node scripts/probe-live.mjs --accounts <plugin-auth.json 或 accounts.json>
 ```
 
 ## 文件
@@ -129,9 +139,9 @@ node scripts/probe-live.mjs --accounts D:\AI\magpie\freepi-proxy\accounts.json
 | 文件 | 作用 |
 |---|---|
 | `index.mjs` | 钩子的装配 |
-| `src/provider.mjs` | 地址、请求头、静态模型表、图标 |
+| `src/provider.mjs` | 地址、模型事实、图标 |
 | `src/auth.mjs` | JWT、身份、设备码登录 |
-| `src/client.mjs` | 对 `api.freepi.ai` 的唯一出口 |
+| `src/client.mjs` | 对 `api.freepi.ai` 的唯一出口与公共请求头 |
 | `src/ads.mjs` | 广告保活调度器 |
 | `src/catalog.mjs` | `/client-version` 模型目录、缓存、映射 |
 | `src/relay.mjs` | 对话转发、重试、流式透传 |

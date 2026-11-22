@@ -9,8 +9,8 @@
 //   POST /session/reset        → 释放卡住的并发会话
 //   POST /v1/chat/completions  → OpenAI 兼容对话（流式/非流式）
 //
-// 请求头与 freepi_proxy.py 保持一致：/me、/ads、/auth 带 x-client-*；
-// chat 只带 authorization / content-type / accept（反代实测如此）。
+// 请求头按 free-pi-cli 0.6.23：/ads/next 带 x-client-*；chat 的 provider
+// 头由 relay 统一加；/me、/auth、/session/reset 只带必要的 authorization。
 
 import { ORIGIN, CLIENT_VERSION, CONSENT_VERSION, REQUEST_TIMEOUT_MS, CHAT_TIMEOUT_MS } from "./provider.mjs"
 
@@ -55,14 +55,10 @@ async function readJson(res) {
   } catch {
     data = null
   }
-  return { status: res.status, ok: res.ok, text, data, headers: res.headers }
+  return { status: res.status, text, data }
 }
 
-export function createClient({
-  fetchImpl = globalThis.fetch,
-  origin = ORIGIN,
-  clientVersion = CLIENT_VERSION,
-} = {}) {
+export function createClient({ fetchImpl = globalThis.fetch } = {}) {
   if (typeof fetchImpl !== "function") throw new Error("createClient 需要 fetch")
 
   async function request(path, {
@@ -80,7 +76,6 @@ export function createClient({
     const h = new Headers()
     if (appHeaders) {
       for (const [key, value] of Object.entries(APP_HEADERS)) h.set(key, value)
-      h.set("x-client-version", clientVersion)
     }
     if (token) h.set("authorization", `Bearer ${token}`)
     if (session) h.set("x-session-id", session)
@@ -96,7 +91,7 @@ export function createClient({
       if (!h.has("content-type")) h.set("content-type", "application/json")
     }
 
-    return fetchImpl(`${origin}${path}`, {
+    return fetchImpl(`${ORIGIN}${path}`, {
       method,
       headers: h,
       body: payload,
@@ -188,7 +183,7 @@ export function createClient({
         token,
         appHeaders: false,
         signal,
-        timeout: 20_000,
+        timeout: 5_000,
       }))
     },
 

@@ -4,7 +4,7 @@
 // 没有续期端点 —— 过期只能重新登录，所以 refresh 钩子故意不实现。
 
 import { ORIGIN } from "./provider.mjs"
-import { ApiError, CODES } from "./errors.mjs"
+import { ApiError, CODES, detailOf, upstreamFailure } from "./errors.mjs"
 
 /** getAuth 给的对象可能是 oauth（access）也可能是 api（key）——两种都认。 */
 export function tokenOf(auth) {
@@ -12,7 +12,7 @@ export function tokenOf(auth) {
 }
 
 export function normalizeToken(raw) {
-  return String(raw ?? "").trim().replace(/^Bearer\s+/iu, "").trim()
+  return String(raw ?? "").trim().replace(/^Bearer\s+/iu, "")
 }
 
 /** 不验签，只读 payload：上游 JWT 的 sub / iat / exp 都是我们要的。 */
@@ -37,8 +37,8 @@ export function uidOf(auth, token = tokenOf(auth)) {
 }
 
 /** JWT exp → 毫秒；没有就是 0（= 永不续期）。 */
-export function expiresAt(token) {
-  const exp = Number(jwtPayload(token)?.exp)
+export function expiresAt(token, payload = jwtPayload(token)) {
+  const exp = Number(payload?.exp)
   return Number.isFinite(exp) && exp > 0 ? exp * 1000 : 0
 }
 
@@ -50,7 +50,7 @@ export function handleOf(me) {
   return String(me?.handle ?? "").trim()
 }
 
-/** /auth/next + /ads/next 用的会话名。同一 token 每次启动都稳定。 */
+/** `/ads/next` 与 chat 用的会话名。同一 token 每次启动都稳定。 */
 export function sessionIdOf(auth, token = tokenOf(auth)) {
   const uid = uidOf(auth, token).replace(/-/gu, "").slice(0, 12)
   return `magpie-${uid || "anon"}`
@@ -164,36 +164,31 @@ export async function completeLogin(raw, { client, adKeeper } = {}) {
   }
 
   if (res.status === 401 || res.status === 403) {
-    throw new ApiError("free-pi token 无效或已过期，请重新登录", { status: 401, code: CODES.sessionExpired })
+    throw new ApiError(`free-pi token 无效或已过期，请重新登录${detailOf(res)}`, {
+      status: 401,
+      code: CODES.sessionExpired,
+    })
   }
   if (res.status !== 200 || !res.data) {
-    throw new ApiError(
-      `读取 free-pi 账号信息失败：HTTP ${res.status}${detailOf(res)}`,
-      { status: res.status >= 500 ? 503 : 502, code: CODES.upstreamError },
-    )
+    throw upstreamFailure("读取 free-pi 账号信息失败", res)
   }
 
   const me = res.data
+  const payload = jwtPayload(token)
   const handle = handleOf(me)
-  const uid = String(me.user_id || jwtPayload(token)?.sub || "")
+  const uid = String(me.user_id || payload?.sub || "")
   const auth = { access: token, uid }
 
-  // 登录成功立刻刷一次广告：反代也是这么做的，免费额度从这一刻起可用。
-  if (adKeeper) {
-    adKeeper.register(auth)
-    try {
-      await adKeeper.force(auth)
-    } catch {
-      // 广告失败不阻塞登录：聊天时遇到 ads_required 还会再补刷。
-    }
-  }
+  // 登录成功立刻在后台刷一次 launch banner（CLI 的 session_start）：不阻塞登录返回。
+  // 第一条用户消息会复用它；失败也由 chat 的 ads_required 分支兜底。
+  if (adKeeper) adKeeper.kick(auth)
 
   return {
     type: "success",
     access: token,
     // 没有 refresh_token；这个空串只是让宿主知道「这是 oauth 账号」。
     refresh: "",
-    expires: expiresAt(token),
+    expires: expiresAt(token, payload),
     ...(handle ? { accountId: handle } : {}),
     ...(uid ? { uid } : {}),
     metadata: {
@@ -203,9 +198,4 @@ export async function completeLogin(raw, { client, adKeeper } = {}) {
       ...(me.tier ? { tier: me.tier } : {}),
     },
   }
-}
-
-function detailOf(res) {
-  const message = res?.data?.message || res?.data?.error?.message
-  return message ? ` · ${String(message).slice(0, 160)}` : ""
 }

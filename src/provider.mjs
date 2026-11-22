@@ -1,11 +1,11 @@
 // src/provider.mjs —— free-pi 的固定事实：地址、请求头、免费模型表、图标。
 //
 // 来源只有两处：
-//   · 同工作区的 freepi-proxy/freepi_proxy.py（本插件取代的 Python 反代）
+//   · 早期的 Python 反代（本插件已取代，原目录已删除）
 //   · 2026-11-12 对 api.freepi.ai 的真机实测
 //
 // 上游没有 /v1/models（实测 404），所以模型表必须静态写死；新增免费模型时改
-// FREE_MODEL_DEFS 一处，config 与 provider.models 会同时生效。
+// MODEL_DEFS 一处，config 与 provider.models 会同时生效。
 
 export const PROVIDER = "freepi"
 export const PROVIDER_NAME = "free-pi"
@@ -40,17 +40,17 @@ export const ICON =
 /**
  * 官方 free-pi-cli（0.6.23）的模型事实：
  *   · 目录来自 GET /client-version 的 `models`（动态，provider.models 会去拉）；
- *   · provider 配置固定 CONTEXT_WINDOW=200000、MAX_OUTPUT_TOKENS=8192；
+ *   · provider 配置固定 CONTEXT_WINDOW=200000、MAX_OUTPUT_TOKENS=32768；
  *   · reasoning=true，工具由 agent 统一提供，cost 全 0（真正的成本是 credits）。
  *   · input 模态**不照抄 CLI 的 ["text"]**：CLI 的 agent 走单独的 vision 工具，
  *     把模型请求固定成 text；Magpie 是直接透传图片的，所以按实测/站点详情页标：
  *     deepseek-v4.1-flash / glm-5.3-flash / kimi-k3.1-pro / mimo-v2.6-flash 支持图片。
  *
- * 这份 MODEL_DEFS 是 /client-version 不可达时的静态兜底，内容与该接口 2026-11-18
- * 的可用模型一致（18 个）。free=true 只给 Free Unlimited 的 4 个；rate 是 usage_x。
+ * 这份 MODEL_DEFS 是 /client-version 不可达时的静态兜底，内容与该接口 2026-11-22
+ * 的可用模型一致（28 个）。free=true 只给 Free Unlimited 的 4 个；rate 是 usage_x。
  */
 export const CLI_CONTEXT_WINDOW = 200_000
-export const CLI_MAX_OUTPUT = 8_192
+export const CLI_MAX_OUTPUT = 32_768
 export const CONSENT_VERSION = "4"
 
 /** 实测/站点确认的多模态输入（没列出的模型一律 text-only）。 */
@@ -67,29 +67,37 @@ export const MODEL_DEFS = Object.freeze([
   { id: "deepseek-v4.1-flash", name: "DeepSeek V4.1 Flash", free: true },
   { id: "glm-5.3-flash", name: "GLM 5.3 Flash", free: true },
   { id: "deepseek-v4-flash", name: "DeepSeek V4 Flash", free: true },
-  { id: "hy4-flash", name: "Hy4 Flash", rate: "x0.2" },
 
   // ── 按用量计费（消耗今日积分；rate 是官方 usage_x） ───────────────
-  { id: "solar-pro-4", name: "Solar Pro 4", rate: "x1.2" },
-  { id: "mimo-v2.6-flash", name: "MiMo V2.6 Flash (Xiaomi)", rate: "x0.8" },
-  { id: "qwen3.5-35b-darkbloom", name: "Qwen3.5 35B (Darkbloom)", rate: "x2.1" },
-  { id: "deepseek-v4-pro", name: "DeepSeek V4 Pro", rate: "x5.9" },
   { id: "abliterated-large-flash", name: "Abliterated Large Flash · Defense", rate: "x20" },
-  { id: "deepseek-v4.1-flash-abliterated", name: "DeepSeek V4.1 Flash Abliterated · Defense", rate: "x20" },
-  { id: "gemma-4-uncensored", name: "Gemma 4 Uncensored · Defense", rate: "x20" },
-  { id: "glm-4.7-flash-heretic", name: "GLM 4.7 Flash Heretic · Defense", rate: "x20" },
-  { id: "qwen3.6-plus-uncensored", name: "Qwen 3.6 Plus Uncensored · Defense", rate: "x37" },
-  { id: "uncensored-1.2", name: "Uncensored 1.2 · Defense", rate: "x20" },
-  { id: "kimi-k3.1-pro", name: "Kimi K3.1 Pro · premium credits", rate: "x22" },
   { id: "abliterated-large-v2", name: "Abliterated Large V2 · Defense", rate: "x60" },
   { id: "deepseek-v4.1-flash-1017-ultrafast", name: "DeepSeek V4.1 Flash 600tps", rate: "x1.6" },
+  { id: "deepseek-v4.1-flash-abliterated", name: "DeepSeek V4.1 Flash Abliterated · Defense", rate: "x20" },
+  { id: "deepseek-v4-pro", name: "DeepSeek V4 Pro", rate: "x5.9" },
+  { id: "gemini-4-carbon", name: "Gemini 4 Carbon", rate: "x19" },
+  { id: "gemini-4-hydrogen", name: "Gemini 4 Hydrogen", rate: "x14" },
+  { id: "gemini-4-neon", name: "Gemini 4 Neon", rate: "x29" },
+  { id: "gemma-4-uncensored", name: "Gemma 4 Uncensored · Defense", rate: "x20" },
+  { id: "glm-4.7-flash-heretic", name: "GLM 4.7 Flash Heretic · Defense", rate: "x20" },
+  { id: "gpt-6.2-astra", name: "GPT-6.2 Astra", rate: "x51" },
+  { id: "gpt-oss-20b", name: "GPT-OSS 20B", rate: "x0.3" },
+  { id: "hy4-flash", name: "Hy4 Flash", rate: "x0.2" },
+  { id: "inkling-2-mini", name: "Inkling 2 Mini", rate: "x0.7" },
+  { id: "kimi-k3.1-pro", name: "Kimi K3.1 Pro · premium credits", rate: "x22" },
+  { id: "ling-3.0-flash", name: "Ling 3.0 Flash", rate: "x0.2" },
+  { id: "ling-3.1-flash", name: "Ling 3.1 Flash", rate: "x0.4" },
+  { id: "mimo-v2.6-flash", name: "MiMo V2.6 Flash (Xiaomi)", rate: "x0.8" },
+  { id: "qwen3.5-35b-darkbloom", name: "Qwen3.5 35B (Darkbloom)", rate: "x2.1" },
+  { id: "qwen3.6-plus-uncensored", name: "Qwen 3.6 Plus Uncensored · Defense", rate: "x37" },
+  { id: "qwen3.7-flash", name: "Qwen 3.7 Flash", rate: "x0.9" },
+  { id: "solar-mini-4", name: "Solar Mini 4", rate: "x0.4" },
+  { id: "solar-pro-4", name: "Solar Pro 4", rate: "x1.2" },
+  { id: "uncensored-1.2", name: "Uncensored 1.2 · Defense", rate: "x20" },
 ])
 
 /** 一条模型；上下文/输出/工具/推理按 CLI，输入模态按 MODEL_INPUTS。 */
 export function modelEntry(def) {
-  const inputs = Array.isArray(def.inputs) && def.inputs.length > 0
-    ? def.inputs
-    : (MODEL_INPUTS[def.id] ?? ["text"])
+  const inputs = MODEL_INPUTS[def.id] ?? ["text"]
   const flags = {
     text: inputs.includes("text"),
     image: inputs.includes("image"),
@@ -137,10 +145,8 @@ export function modelsForConfig() {
   return modelEntries()
 }
 
-/** provider.models 的静态兜底；正常情况下会被 /client-version 的动态目录替换。 */
-export function modelsForProvider() {
-  return modelEntries()
-}
+/** provider.models 的静态兜底；当前与 config 同一份表，正常情况下会被 /client-version 替换。 */
+export const modelsForProvider = modelsForConfig
 
 /** magpie 可能把 `freepi/deepseek-v4.1-flash` 整串递过来；上游只认裸 id。 */
 export function stripModelPrefix(model) {

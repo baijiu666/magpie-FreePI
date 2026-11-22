@@ -6,7 +6,7 @@
 //   · resetsAt 必须是 ISO 字符串或数字；refill_at 已经是 ISO，解析失败就整条不写。
 
 import { ME_TTL_MS } from "./provider.mjs"
-import { ApiError, CODES } from "./errors.mjs"
+import { ApiError, CODES, detailOf, upstreamFailure } from "./errors.mjs"
 import { tokenOf } from "./auth.mjs"
 
 function finite(value) {
@@ -81,7 +81,7 @@ export function buildUsage({ auth, me, ad } = {}) {
   if (ad) {
     let display
     if (ad.ok) {
-      display = `正常${ad.ageMs !== null && ad.ageMs !== undefined ? ` · ${ageText(ad.ageMs)}` : ""}`
+      display = `正常${Number.isFinite(ad.ageMs) ? ` · ${ageText(ad.ageMs)}` : ""}`
     } else if (ad.running || (!ad.at && !ad.error)) {
       display = "检查中…"
     } else {
@@ -95,11 +95,6 @@ export function buildUsage({ auth, me, ad } = {}) {
     ...(me?.tier ? { plan: String(me.tier) } : {}),
     windows,
   }
-}
-
-function detailOf(res) {
-  const message = res?.data?.message || res?.data?.error?.message
-  return message ? ` · ${String(message).slice(0, 160)}` : ""
 }
 
 /**
@@ -117,13 +112,10 @@ export function createUsageReader({ client, adKeeper, ttlMs = ME_TTL_MS, now = (
     const task = (async () => {
       const res = await client.me(token)
       if (res.status === 401 || res.status === 403) {
-        throw new ApiError("登录已失效，请重新登录", { status: 401, code: CODES.sessionExpired })
+        throw new ApiError(`登录已失效，请重新登录${detailOf(res)}`, { status: 401, code: CODES.sessionExpired })
       }
       if (res.status !== 200 || !res.data) {
-        throw new ApiError(
-          `读取 free-pi 额度失败：HTTP ${res.status}${detailOf(res)}`,
-          { status: res.status >= 500 ? 503 : 502, code: CODES.upstreamError },
-        )
+        throw upstreamFailure("读取 free-pi 额度失败", res)
       }
       return res.data
     })().finally(() => inflight.delete(token))
@@ -135,14 +127,8 @@ export function createUsageReader({ client, adKeeper, ttlMs = ME_TTL_MS, now = (
     const token = tokenOf(auth)
     if (!token) return { error: "未登录", windows: [] }
 
-    // 每次读额度都顺手登记账号；到点就在后台补刷广告，不阻塞卡片。
-    if (adKeeper) {
-      try {
-        adKeeper.kick(auth)
-      } catch {
-        // 保活登记失败不影响额度显示
-      }
-    }
+    // 每次读额度都顺手登记账号；kick 是幂等的，不会重复取广告。
+    if (adKeeper) adKeeper.kick(auth)
 
     const hit = cache.get(token)
     if (hit && now() < hit.until) {

@@ -74,6 +74,43 @@ test("kick 首次发一条 launch banner（session_start），之后不重复", 
   assert.equal(calls.length, before, "launch banner 只发一次")
 })
 
+test("launch banner 被第一条用户消息复用（60 分钟内不重复取）", async () => {
+  const { keeper, calls } = setup()
+  keeper.kick(AUTH_A)
+  const launchTurnId = keeper.turnIdFor(AUTH_A)
+  await settle(keeper, AUTH_A)
+  const before = calls.length
+
+  const turnId = await keeper.noteUserTurn(AUTH_A)
+  await settle(keeper, AUTH_A)
+  assert.equal(turnId, launchTurnId, "复用 launch 的 turnId")
+  assert.equal(calls.length, before, "第一条用户消息不再取 banner")
+})
+
+test("宿主重试同一 body：复用 turnId，不重复取广告", async () => {
+  const { keeper, calls } = setup()
+  const first = await keeper.noteUserTurn(AUTH_A, { fingerprint: "same-body" })
+  await settle(keeper, AUTH_A)
+  const before = calls.length
+
+  const second = await keeper.noteUserTurn(AUTH_A, { fingerprint: "same-body" })
+  await settle(keeper, AUTH_A)
+  assert.equal(second, first)
+  assert.equal(calls.length, before)
+})
+
+test("launch banner 失败时，第一条用户消息会重新取", async () => {
+  const { keeper, calls } = setup({ failFirstBanner: true })
+  keeper.kick(AUTH_A)
+  await settle(keeper, AUTH_A)
+  assert.equal(keeper.statusFor(AUTH_A).ok, false)
+
+  await keeper.noteUserTurn(AUTH_A)
+  await settle(keeper, AUTH_A)
+  assert.equal(keeper.statusFor(AUTH_A).ok, true)
+  assert.equal(calls.filter((c) => c[0] === "next" && c[1] === "banner").length, 2)
+})
+
 test("每个用户消息一条 banner；第 5 轮再加一条 inline，共用同一个 turnId", async () => {
   const { keeper, calls } = setup()
   const turnIds = []

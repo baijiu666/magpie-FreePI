@@ -9,9 +9,12 @@
 
 import { modelEntry } from "./provider.mjs"
 import { tokenOf } from "./auth.mjs"
+import { messageOfBody } from "./errors.mjs"
 
 /** 目录一天变不了几次；10 分钟内不重复请求。 */
 const CATALOG_TTL_MS = 10 * 60_000
+/** 上游抖动时别每次 provider.models 都阻塞 5 秒；失败后 30 秒内直接回兜底。 */
+const CATALOG_FAILURE_TTL_MS = 30_000
 
 /** display_name 里偶尔带 🔥；名称里不再重复用量后缀（rate 胶囊会显示）。 */
 function cleanName(value) {
@@ -71,12 +74,14 @@ export function modelsFromCatalog(catalog, { defaultId } = {}) {
 
 /**
  * 按账号缓存目录。失败时优先回上次成功的表，再不行返回 null 让调用方用静态兜底。
+ * 有旧表时直接回旧表、后台刷新（stale-while-revalidate），目录刷新不阻塞模型解析。
  */
-export function createCatalogReader({ client, ttlMs = CATALOG_TTL_MS, now = () => Date.now() } = {}) {
+export function createCatalogReader({ client, ttlMs = CATALOG_TTL_MS, failureTtlMs = CATALOG_FAILURE_TTL_MS, now = () => Date.now() } = {}) {
   if (!client) throw new Error("createCatalogReader 需要 client")
 
   const cache = new Map()
   const inflight = new Map()
+  const failures = new Map()
 
   async function fetchCatalog(token) {
     const running = inflight.get(token)
@@ -84,8 +89,8 @@ export function createCatalogReader({ client, ttlMs = CATALOG_TTL_MS, now = () =
     const task = (async () => {
       const res = await client.clientVersion(token)
       if (res.status !== 200 || !res.data) {
-        const message = res.data?.message || res.data?.error?.message || ""
-        throw new Error(`/client-version HTTP ${res.status}${message ? ` · ${String(message).slice(0, 120)}` : ""}`)
+        const message = messageOfBody(res.data)
+        throw new Error(`/client-version HTTP ${res.status}${message ? ` · ${message.slice(0, 120)}` : ""}`)
       }
       return res.data
     })().finally(() => inflight.delete(token))
@@ -93,26 +98,38 @@ export function createCatalogReader({ client, ttlMs = CATALOG_TTL_MS, now = () =
     return task
   }
 
-  async function read(auth, { defaultId } = {}) {
-    const token = tokenOf(auth)
-    if (!token) return null
-    const hit = cache.get(token)
-    if (hit && now() - hit.at < ttlMs) return hit.models
-
+  async function refresh(token, key, defaultId) {
     try {
       const catalog = await fetchCatalog(token)
       const models = modelsFromCatalog(catalog, { defaultId })
-      if (Object.keys(models).length === 0) return hit?.models ?? null
-      cache.set(token, { at: now(), models })
+      if (Object.keys(models).length === 0) return cache.get(key)?.models ?? null
+      cache.set(key, { at: now(), models })
+      failures.delete(key)
       return models
     } catch {
-      return hit?.models ?? null
+      failures.set(key, now())
+      return cache.get(key)?.models ?? null
     }
   }
 
-  function clear(token) {
-    cache.delete(String(token ?? ""))
+  async function read(auth, { defaultId } = {}) {
+    const token = tokenOf(auth)
+    if (!token) return null
+
+    const key = `${token}\0${defaultId ?? ""}`
+    const hit = cache.get(key)
+    if (hit && now() - hit.at < ttlMs) return hit.models
+
+    const failedAt = failures.get(key)
+    if (failedAt && now() - failedAt < failureTtlMs) return hit?.models ?? null
+
+    if (hit) {
+      // 旧表已经能用了；刷新在后台跑，失败也不影响本次返回。
+      refresh(token, key, defaultId).catch(() => {})
+      return hit.models
+    }
+    return refresh(token, key, defaultId)
   }
 
-  return { read, clear, fetchCatalog }
+  return { read }
 }

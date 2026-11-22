@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.1.9 — 2026-11-22
+
+- 修正 CLI 0.6.23 的最大输出：`MAX_OUTPUT_TOKENS` 是 **32768**，不是 8192（context 仍 200000）。
+- 静态兜底目录刷新到 2026-11-22 的 28 个可用模型（新增 Gemini 4 Carbon/Hydrogen/Neon、
+  GPT-6.2 Astra、GPT-OSS 20B、Inkling 2 Mini、Ling 3.0/3.1 Flash、Qwen 3.7 Flash、Solar Mini 4）。
+- 426 / `upgrade_required` 映射为 `503 upstream_unavailable`，提示更新插件客户端，不再把裸 426
+  当成模型级错误；`403 consent_required` → 401，`premium_allowance` / `reward_required` → 429。
+- 广告节奏对齐 CLI 的 launch 复用：session start 的 launch banner 被第一条用户消息复用
+  （60 分钟内），不再重复取；宿主重试同一 body 也复用 turnId，不重复计 turn。
+- 登录不再 await 广告；设备码 consent 与打开 GitHub 页并行，登录返回更快。
+- 目录请求加 30 秒失败负缓存 + stale-while-revalidate，`/client-version` 抖动时不再每次
+  阻塞 5 秒；`Retry-After` 优先，`/session/reset` 超时从 20s 降到 5s。
+- 清理死代码与重复：client 的 `origin` / `clientVersion` / `readJson.ok/headers`、errors 的
+  `url/internal`、重复的 `detailOf`、`runSlot` / `fetchCatalog` / 冗余 `register` 导出；
+  会话名、错误体解析、登录 callback、turnId 生成各收成一处。
+- 测试 66 个。
+
 ## 0.1.8 — 2026-11-18
 
 - 修复上游 426 `free_pi_error`：服务端要求 `free-pi-cli >= 0.6.21`，插件原来发 0.6.19。
