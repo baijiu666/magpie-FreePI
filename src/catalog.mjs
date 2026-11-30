@@ -82,6 +82,20 @@ export function createCatalogReader({ client, ttlMs = CATALOG_TTL_MS, failureTtl
   const cache = new Map()
   const inflight = new Map()
   const failures = new Map()
+  const MAX_ENTRIES = 64
+
+  function prune() {
+    while (cache.size > MAX_ENTRIES) {
+      const oldest = [...cache.entries()].sort((left, right) => left[1].at - right[1].at)[0]
+      if (!oldest) break
+      cache.delete(oldest[0])
+    }
+    while (failures.size > MAX_ENTRIES) {
+      const oldest = [...failures.entries()].sort((left, right) => left[1] - right[1])[0]
+      if (!oldest) break
+      failures.delete(oldest[0])
+    }
+  }
 
   async function fetchCatalog(token) {
     const running = inflight.get(token)
@@ -105,14 +119,17 @@ export function createCatalogReader({ client, ttlMs = CATALOG_TTL_MS, failureTtl
       if (Object.keys(models).length === 0) return cache.get(key)?.models ?? null
       cache.set(key, { at: now(), models })
       failures.delete(key)
+      prune()
       return models
     } catch {
       failures.set(key, now())
+      prune()
       return cache.get(key)?.models ?? null
     }
   }
 
   async function read(auth, { defaultId } = {}) {
+    prune()
     const token = tokenOf(auth)
     if (!token) return null
 

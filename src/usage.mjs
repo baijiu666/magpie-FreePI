@@ -105,6 +105,15 @@ export function createUsageReader({ client, adKeeper, ttlMs = ME_TTL_MS, now = (
 
   const cache = new Map()
   const inflight = new Map()
+  const MAX_ENTRIES = 64
+
+  function prune() {
+    while (cache.size > MAX_ENTRIES) {
+      const oldest = [...cache.entries()].sort((left, right) => left[1].until - right[1].until)[0]
+      if (!oldest) break
+      cache.delete(oldest[0])
+    }
+  }
 
   async function fetchMe(token) {
     const running = inflight.get(token)
@@ -124,6 +133,7 @@ export function createUsageReader({ client, adKeeper, ttlMs = ME_TTL_MS, now = (
   }
 
   async function read(auth) {
+    prune()
     const token = tokenOf(auth)
     if (!token) return { error: "未登录", windows: [] }
 
@@ -138,6 +148,7 @@ export function createUsageReader({ client, adKeeper, ttlMs = ME_TTL_MS, now = (
     try {
       const me = await fetchMe(token)
       cache.set(token, { me, until: now() + ttlMs })
+      prune()
       return buildUsage({ auth, me, ad: adKeeper?.statusFor(auth) })
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {

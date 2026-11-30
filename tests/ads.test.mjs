@@ -183,15 +183,15 @@ test("每个账号用自己的会话名", async () => {
   for (const session of sessions) assert.match(session, /^magpie-[0-9a-f]{12}$/u)
 })
 
-test("fireGravityImpression 只认 gravity + trygravity 的 https 地址", () => {
+test("fireGravityImpression 只认 gravity + trygravity 的 https 地址", async () => {
   const fetched = []
   const impl = async (url, init) => {
     fetched.push([url, init.method])
     return new Response("")
   }
-  assert.equal(fireGravityImpression(impl, { source: "own", imp_url: "https://server.trygravity.ai/x" }), false)
-  assert.equal(fireGravityImpression(impl, { source: "gravity", imp_url: "http://server.trygravity.ai/x" }), false)
-  assert.equal(fireGravityImpression(impl, { source: "gravity", imp_url: "https://server.trygravity.ai/x" }), true)
-  assert.equal(fireGravityImpression(impl, { source: "gravity", imp_url: "https://api.trygravity.com/x" }), true)
+  assert.equal(await fireGravityImpression(impl, { source: "own", imp_url: "https://server.trygravity.ai/x" }), false)
+  assert.equal(await fireGravityImpression(impl, { source: "gravity", imp_url: "http://server.trygravity.ai/x" }), false)
+  assert.equal(await fireGravityImpression(impl, { source: "gravity", imp_url: "https://server.trygravity.ai/x" }), true)
+  assert.equal(await fireGravityImpression(impl, { source: "gravity", imp_url: "https://api.trygravity.com/x" }), true)
   assert.equal(fetched.length, 2)
 })

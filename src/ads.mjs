@@ -18,6 +18,7 @@ const IMP_TIMEOUT_MS = 3_000
 const INLINE_EVERY = 5
 const LAUNCH_AD_MAX_AGE_MS = 60 * 60_000
 const TURN_DEDUPE_MS = 60_000
+const MAX_ACCOUNTS = 64
 
 function codeOf(res) {
   const code = res?.data?.code || res?.data?.error?.code
@@ -38,17 +39,17 @@ function isGravityImpUrl(raw) {
  * 官方 CLI 的语义：Gravity 广告先 GET 一次 imp_url，再上报 impression 并把
  * imp_fired 设为 true；其它来源不碰 imp_url，imp_fired 省略。失败不影响保活。
  */
-export function fireGravityImpression(fetchImpl, ad) {
+export async function fireGravityImpression(fetchImpl, ad) {
   if (ad?.source !== "gravity" || !isGravityImpUrl(ad?.imp_url)) return false
   try {
-    Promise.resolve(fetchImpl(ad.imp_url, {
+    const response = await fetchImpl(ad.imp_url, {
       method: "GET",
       signal: AbortSignal.timeout(IMP_TIMEOUT_MS),
-    })).catch(() => {})
+    })
+    return response.ok
   } catch {
-    // 同步抛错也只是没打成 imp_url
+    return false
   }
-  return true
 }
 
 function blankSlot() {
@@ -60,6 +61,20 @@ export function createAdKeeper({ client, fetchImpl = globalThis.fetch, now = () 
 
   /** token → 账号状态。key 必须按账号，不能按数组下标。 */
   const accounts = new Map()
+
+  function pruneAccounts() {
+    if (accounts.size <= MAX_ACCOUNTS) return
+    let victimToken = ""
+    let oldestSeen = Infinity
+    for (const [token, rec] of accounts) {
+      if (rec.banner?.running || rec.inline?.running) continue
+      if (rec.seenAt < oldestSeen) {
+        oldestSeen = rec.seenAt
+        victimToken = token
+      }
+    }
+    if (victimToken) accounts.delete(victimToken)
+  }
 
   function register(auth) {
     const token = tokenOf(auth)
@@ -81,6 +96,8 @@ export function createAdKeeper({ client, fetchImpl = globalThis.fetch, now = () 
       }
       accounts.set(token, rec)
     }
+    rec.seenAt = now()
+    pruneAccounts()
     return rec
   }
 
@@ -119,7 +136,7 @@ export function createAdKeeper({ client, fetchImpl = globalThis.fetch, now = () 
       }
 
       const ad = next.data
-      const impFired = fireGravityImpression(fetchImpl, ad)
+      const impFired = await fireGravityImpression(fetchImpl, ad)
       try {
         const imp = await client.adsImpression(rec.token, rec.session, ad, { impFired })
         if (imp.status !== 200) {

@@ -49,8 +49,8 @@ function responseFrom(status, text, headers) {
   return new Response(text, { status, headers: h })
 }
 
-function modelsResponse() {
-  const data = Object.values(modelsForProvider()).map((m) => ({
+function modelsResponse(models = modelsForProvider()) {
+  const data = Object.values(models).map((m) => ({
     id: m.id,
     object: "model",
     created: 0,
@@ -117,6 +117,7 @@ export function createRelay({
   getAuth,
   client,
   adKeeper,
+  catalogReader,
   sleepImpl = (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
   retryDelayMs = 600,
   maxAttempts = 4,
@@ -305,7 +306,10 @@ export function createRelay({
     const method = String(init?.method ?? (input instanceof Request ? input.method : "GET")).toUpperCase()
     const path = String(url).split("?")[0]
 
-    if (MODELS_PATH.test(path) && method === "GET") return modelsResponse()
+    if (MODELS_PATH.test(path) && method === "GET") {
+      const models = catalogReader ? await catalogReader.read(auth).catch(() => null) : null
+      return modelsResponse(models && Object.keys(models).length > 0 ? models : modelsForProvider())
+    }
 
     if (!CHAT_PATH.test(path) || method !== "POST") {
       // 不支持端点用 501，绝不能用 404（会被当成「模型不存在」而搁置模型）。

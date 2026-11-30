@@ -149,7 +149,7 @@ export const FreePiPlugin = async (_ctx = {}, options = {}) => {
           // 鉴权头由 fetch 自己加（oauth 读 access，api 读 key）。
           apiKey: "",
           headers: { "user-agent": `magpie-freepi/${VERSION}` },
-          fetch: createRelay({ getAuth, client, adKeeper }),
+          fetch: createRelay({ getAuth, client, adKeeper, catalogReader }),
         }
       },
 
