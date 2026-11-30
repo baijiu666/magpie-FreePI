@@ -1,10 +1,4 @@
 #!/usr/bin/env node
-// 真机自检（会花少量免费额度）：/me 读账号、强制刷一轮广告、发一条 8 token 的对话。
-// 全部 200 才算通过；任何一步失败退出码 1。
-//
-//   FREEPI_TOKEN=eyJ... node scripts/probe-live.mjs
-//   node scripts/probe-live.mjs --token eyJ...
-//   node scripts/probe-live.mjs --accounts <accounts.json | plugin-auth.json>
 
 import fs from "node:fs"
 import { normalizeToken } from "../src/auth.mjs"
@@ -43,21 +37,21 @@ console.log(`token: ${token.slice(0, 12)}…（${token.length} 字符）`)
 
 const client = createClient()
 
-const me = await client.me(token)
-if (me.status !== 200) {
-  console.error(`/me 失败：HTTP ${me.status} ${me.text.slice(0, 200)}`)
+const meResponse = await client.me(token)
+if (meResponse.status !== 200) {
+  console.error(`/me 失败：HTTP ${meResponse.status} ${meResponse.text.slice(0, 200)}`)
   process.exit(1)
 }
-const profile = me.data ?? {}
+const profile = meResponse.data ?? {}
 console.log(`/me 200  handle=${profile.handle ?? "?"} tier=${profile.tier ?? "?"} `
   + `credits=${profile.remaining_credits_today ?? "?"}/${profile.allowance_credits ?? "?"}`)
 
 const keeper = createAdKeeper({ client })
 const auth = { access: token, uid: profile.user_id }
-const ads = await keeper.force(auth)
-console.log(`ads ${ads?.ok ? "ok" : "FAILED"}${ads?.error ? `：${ads.error}` : ""}`)
+const adResult = await keeper.force(auth)
+console.log(`ads ${adResult?.ok ? "ok" : "FAILED"}${adResult?.error ? `：${ads.error}` : ""}`)
 
-const res = await client.chat({
+const chatResponse = await client.chat({
   token,
   stream: false,
   headers: {
@@ -73,18 +67,17 @@ const res = await client.chat({
     stream: false,
   }),
 })
-const text = await res.text()
+const text = await chatResponse.text()
 let content = ""
 let model = ""
 try {
-  const body = JSON.parse(text)
-  content = body?.choices?.[0]?.message?.content ?? ""
-  model = body?.model ?? ""
+  const payload = JSON.parse(text)
+  content = payload?.choices?.[0]?.message?.content ?? ""
+  model = payload?.model ?? ""
 } catch {
-  // 保留原文给下面打印。
 }
-console.log(`chat ${res.status} model=${model || "?"} content=${JSON.stringify(content)}`)
-if (res.status !== 200) console.log(text.slice(0, 400))
+console.log(`chat ${chatResponse.status} model=${model || "?"} content=${JSON.stringify(content)}`)
+if (chatResponse.status !== 200) console.log(text.slice(0, 400))
 
-if (res.status !== 200 || !ads?.ok) process.exit(1)
+if (chatResponse.status !== 200 || !adResult?.ok) process.exit(1)
 console.log("✓ 真机自检通过")

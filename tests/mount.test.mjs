@@ -1,7 +1,7 @@
 import test from "node:test"
 import assert from "node:assert/strict"
 
-import * as mod from "../index.mjs"
+import * as pluginModule from "../index.mjs"
 import { MODEL_DEFS } from "../src/provider.mjs"
 import { json, makeToken, sse } from "./helpers.mjs"
 
@@ -9,7 +9,7 @@ const TOKEN = makeToken({ sub: "uuid-mount" })
 
 function fetchMock(overrides = {}) {
   const calls = []
-  const impl = async (url, init = {}) => {
+  const fetchImpl = async (url, init = {}) => {
     const href = String(url)
     calls.push({ href, init })
     if (overrides[href]) return overrides[href](init)
@@ -28,16 +28,16 @@ function fetchMock(overrides = {}) {
     if (href.endsWith("/v1/chat/completions")) return sse("data: {}\n\n")
     return json({})
   }
-  return { impl, calls }
+  return { fetchImpl, calls }
 }
 
 test("入口只导出一个函数（多导一个会被当成第二个插件）", () => {
-  const funcs = Object.entries(mod).filter(([, value]) => typeof value === "function")
-  assert.deepEqual(funcs.map(([name]) => name), ["FreePiPlugin"])
+  const exportedFunctions = Object.entries(pluginModule).filter(([, value]) => typeof value === "function")
+  assert.deepEqual(exportedFunctions.map(([name]) => name), ["FreePiPlugin"])
 })
 
 test("config 钩子提供 provider 与完整静态模型表；用户已配置时不覆盖", async () => {
-  const plugin = await mod.FreePiPlugin({}, { fetch: fetchMock().impl })
+  const plugin = await pluginModule.FreePiPlugin({}, { fetch: fetchMock().fetchImpl })
 
   const cfg = {}
   await plugin.config(cfg)
@@ -55,37 +55,34 @@ test("config 钩子提供 provider 与完整静态模型表；用户已配置时
 })
 
 test("auth 钩子：两条登录方式、单账号并发 1、没有签到入口", async () => {
-  const plugin = await mod.FreePiPlugin({}, { fetch: fetchMock().impl })
+  const plugin = await pluginModule.FreePiPlugin({}, { fetch: fetchMock().fetchImpl })
   assert.equal(plugin.auth.provider, "freepi")
   assert.equal(plugin.auth.maxConcurrency, 1)
   assert.equal(plugin.auth.methods.length, 2)
   assert.match(plugin.auth.methods[0].label, /设备码/u)
-  // 条款写在 README，设备码登录不再弹 prompt
   assert.equal(plugin.auth.methods[0].prompts, undefined)
   assert.equal(plugin.auth.methods[1].prompts[0].key, "token")
-  // 没有每日签到；不实现 checkin 钩子，magpie 才不会在用量里画「立即签到」。
   assert.equal(plugin.auth.checkin, undefined)
 })
 
 test("loader 返回 baseURL / fetch，并给上游带 Bearer token", async () => {
   const mock = fetchMock()
-  const plugin = await mod.FreePiPlugin({}, { fetch: mock.impl })
+  const plugin = await pluginModule.FreePiPlugin({}, { fetch: mock.fetchImpl })
   const loader = await plugin.auth.loader(async () => ({ access: TOKEN, uid: "uuid-mount" }))
 
   assert.equal(loader.baseURL, "https://api.freepi.ai/v1")
   assert.equal(typeof loader.fetch, "function")
 
-  const res = await loader.fetch("https://api.freepi.ai/v1/chat/completions", {
+  const response = await loader.fetch("https://api.freepi.ai/v1/chat/completions", {
     method: "POST",
     body: JSON.stringify({ model: "particle", messages: [], stream: true }),
   })
-  assert.equal(res.status, 200)
+  assert.equal(response.status, 200)
 
-  const chatCall = mock.calls.find((c) => c.href.endsWith("/v1/chat/completions"))
+  const chatCall = mock.calls.find((call) => call.href.endsWith("/v1/chat/completions"))
   assert.ok(chatCall)
   assert.equal(chatCall.init.headers.get("authorization"), `Bearer ${TOKEN}`)
   assert.equal(chatCall.init.headers.get("accept"), "text/event-stream")
-  // 官方 CLI 的 provider headers
   assert.match(chatCall.init.headers.get("x-session-id"), /^magpie-/u)
   assert.equal(chatCall.init.headers.get("x-client-version"), "0.6.23")
   assert.match(chatCall.init.headers.get("x-turn-id"), /^[0-9a-f-]{36}$/u)
@@ -93,7 +90,7 @@ test("loader 返回 baseURL / fetch，并给上游带 Bearer token", async () =>
 })
 
 test("usage 钩子从 /me 算出已用百分比", async () => {
-  const plugin = await mod.FreePiPlugin({}, { fetch: fetchMock().impl })
+  const plugin = await pluginModule.FreePiPlugin({}, { fetch: fetchMock().fetchImpl })
   const usage = await plugin.auth.usage(async () => ({ access: TOKEN, uid: "uuid-mount" }))
 
   assert.equal(usage.user, "999AAAXXX")
@@ -109,7 +106,7 @@ test("usage 钩子对 401 明确翻成 signIn expired", async () => {
   const mock = fetchMock({
     "https://api.freepi.ai/me": () => json({ code: "unauthorized" }, 401),
   })
-  const plugin = await mod.FreePiPlugin({}, { fetch: mock.impl })
+  const plugin = await pluginModule.FreePiPlugin({}, { fetch: mock.fetchImpl })
   const usage = await plugin.auth.usage(async () => ({ access: TOKEN, uid: "uuid-mount" }))
   assert.equal(usage.signIn, "expired")
   assert.match(usage.error, /重新登录/u)
@@ -126,7 +123,7 @@ test("设备码登录：authorize 返回 GitHub URL 和代码说明", async () =
       interval: 5,
     }),
   })
-  const plugin = await mod.FreePiPlugin({}, { fetch: mock.impl })
+  const plugin = await pluginModule.FreePiPlugin({}, { fetch: mock.fetchImpl })
   const flow = await plugin.auth.methods[0].authorize()
 
   assert.equal(flow.url, "https://github.com/login/device?user_code=ABCD-1234")
@@ -137,8 +134,8 @@ test("设备码登录：authorize 返回 GitHub URL 和代码说明", async () =
 
 test("粘贴 token 登录：callback 验证后返回 success", async () => {
   const mock = fetchMock()
-  const plugin = await mod.FreePiPlugin({}, { fetch: mock.impl })
-  const method = plugin.auth.methods.find((m) => m.label.includes("粘贴"))
+  const plugin = await pluginModule.FreePiPlugin({}, { fetch: mock.fetchImpl })
+  const method = plugin.auth.methods.find((candidate) => candidate.label.includes("粘贴"))
   const flow = await method.authorize({ token: TOKEN })
 
   assert.equal(flow.opened, true)
@@ -149,7 +146,7 @@ test("粘贴 token 登录：callback 验证后返回 success", async () => {
 })
 
 test("provider.models 无登录时返回静态兜底目录", async () => {
-  const plugin = await mod.FreePiPlugin({}, { fetch: fetchMock().impl })
+  const plugin = await pluginModule.FreePiPlugin({}, { fetch: fetchMock().fetchImpl })
   const models = await plugin.provider.models(undefined, {})
   assert.equal(Object.keys(models).length, MODEL_DEFS.length)
   assert.equal(models["deepseek-v4.1-flash"].free, true)
@@ -168,7 +165,7 @@ test("provider.models 有登录时使用 /client-version 的动态目录", async
       ],
     }),
   })
-  const plugin = await mod.FreePiPlugin({}, { fetch: mock.impl })
+  const plugin = await pluginModule.FreePiPlugin({}, { fetch: mock.fetchImpl })
   const models = await plugin.provider.models(undefined, { auth: { access: TOKEN, uid: "uuid-mount" } })
 
   assert.deepEqual(Object.keys(models).sort(), ["deepseek-v4.1-flash", "kimi-k3.1-pro"])

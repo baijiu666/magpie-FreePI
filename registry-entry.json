@@ -5,7 +5,7 @@
     "freepi"
   ],
   "summary": {
-    "en": "magpie-FreePI: brings free-pi (freepi.ai) free model pool into magpie, with automatic ad keep-alive and no Python proxy.",
+    "en": "magpie-FreePI connects magpie to the free model pool from free-pi at freepi.ai. The plugin keeps the account alive with ads. It streams responses and needs no Python proxy.",
     "zh": "magpie-FreePI：把 free-pi（freepi.ai）的免费模型池接进 magpie，自动看广告保活，不再需要 Python 反代。"
   }
 }
