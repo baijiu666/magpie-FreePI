@@ -12,6 +12,7 @@
 | 403 / 404 | 模型级不可用 | 只搁置这个模型 |
 | 409 | 会话冲突 | 宿主可重试 |
 | 429 | 限流 / 账号被占用 | 换账号或按退避重试 |
+| 499 | 客户端已取消 | 不重试 |
 | 501 | 端点没实现 | 不重试 |
 | 503 / 504 | 上游不可用 / 超时 | 可重试、可换号 |
 | 502 | 插件内部错误 | **不重试**（不要拿它当上游错误） |
@@ -25,7 +26,8 @@
 | `invalid_request` | 请求体不是 JSON、缺 `model` |
 | `rate_limited` | 429 concurrent 重试耗尽、402 额度用尽、ads_required 补刷失败 |
 | `upstream_unavailable` | 连不上 free-pi（网络错误、5xx 重试后） |
-| `upstream_timeout` | 等待上游超时 / 客户端中止 |
+| `upstream_timeout` | 等待上游超时 |
+| `client_canceled` | 客户端中止请求 |
 | `upstream_error` | 其它上游错误（通常直接透传上游 body） |
 | `internal_error` | 插件自身 bug |
 | `not_implemented` | 请求了 `/chat/completions`、`/models` 之外的端点 |
@@ -45,7 +47,8 @@
 | `426` 或 `code: "upgrade_required"` | `503 upstream_unavailable` | 插件客户端版本过旧，提示更新 magpie-FreePI |
 | `400`（上游参数错） | 原样透传 | 保留厂商 message |
 | 网络错误 | `503 upstream_unavailable` | 可重试 |
-| `AbortError` / `TimeoutError` | `504 upstream_timeout` | 可重试 |
+| `TimeoutError` | `504 upstream_timeout` | 可重试 |
+| 客户端中止 | `499 client_canceled` | 不重试 |
 
 ## 流式通道
 

@@ -1,12 +1,10 @@
 #!/usr/bin/env node
-// scripts/probe-live.mjs —— 真机自检（会花少量免费额度）。
+// 真机自检（会花少量免费额度）：/me 读账号、强制刷一轮广告、发一条 8 token 的对话。
+// 全部 200 才算通过；任何一步失败退出码 1。
 //
 //   FREEPI_TOKEN=eyJ... node scripts/probe-live.mjs
 //   node scripts/probe-live.mjs --token eyJ...
 //   node scripts/probe-live.mjs --accounts <accounts.json | plugin-auth.json>
-//
-// 做三件事：/me 读账号、强制刷一轮广告、发一条 8 token 的对话。
-// 全部 200 才算通过；任何一步失败退出码 1。
 
 import fs from "node:fs"
 import { normalizeToken } from "../src/auth.mjs"
@@ -83,7 +81,7 @@ try {
   content = body?.choices?.[0]?.message?.content ?? ""
   model = body?.model ?? ""
 } catch {
-  // 保留原文给下面打印
+  // 保留原文给下面打印。
 }
 console.log(`chat ${res.status} model=${model || "?"} content=${JSON.stringify(content)}`)
 if (res.status !== 200) console.log(text.slice(0, 400))

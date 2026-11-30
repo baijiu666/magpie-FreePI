@@ -1,9 +1,4 @@
-// src/usage.mjs —— /me → magpie 额度卡片。
-//
-// 窗口规矩（HOOKS 三 / 十一）：
-//   · 每条窗口都必须有有限的 used —— 它同时是路由排序输入。
-//   · aside 窗口只展示、不参与路由；只有「这个号还有别的窗口参与路由」时才用。
-//   · resetsAt 必须是 ISO 字符串或数字；refill_at 已经是 ISO，解析失败就整条不写。
+// /me → magpie 额度卡片；窗口规矩见 docs/protocol.md。
 
 import { ME_TTL_MS } from "./provider.mjs"
 import { ApiError, CODES, detailOf, upstreamFailure } from "./errors.mjs"
@@ -18,7 +13,7 @@ function fmt(value) {
   return Number.isFinite(value) ? value.toLocaleString("en-US") : "—"
 }
 
-/** 厂商时间 → ISO；解析不了返回 undefined（绝不把原样字符串塞给 magpie）。 */
+/** 厂商时间 → ISO；解析不了返回 undefined，不把原样字符串塞给 magpie。 */
 export function toIso(value) {
   if (typeof value === "number" && Number.isFinite(value)) {
     const ms = value < 1e12 ? value * 1000 : value
@@ -41,9 +36,9 @@ function ageText(ms) {
 
 /**
  * @param {object} args
- * @param {object} args.auth 宿主给的账号
- * @param {object} args.me   /me 的响应
- * @param {object|null} args.ad 广告保活状态
+ * @param {object} args.auth
+ * @param {object} args.me
+ * @param {object|null} args.ad
  */
 export function buildUsage({ auth, me, ad } = {}) {
   const windows = []
@@ -55,7 +50,7 @@ export function buildUsage({ auth, me, ad } = {}) {
   if (allowance !== undefined && allowance > 0 && remaining !== undefined) {
     used = Math.max(0, ((allowance - remaining) / allowance) * 100)
   } else if (remaining !== undefined && remaining <= 0) {
-    // 上限拿不到但已经耗尽：合成 100%，让它沉底，而不是当「满额」排到队首。
+    // 上限拿不到但已经耗尽：合成 100%，让它沉底。
     used = 100
   }
 
@@ -77,7 +72,7 @@ export function buildUsage({ auth, me, ad } = {}) {
   if (resetsAt) quota.resetsAt = resetsAt
   windows.push(quota)
 
-  // 广告保活只做一行文字：主窗口已经参与路由，这里 aside 不会让账号在路由里消失。
+  // 广告保活只做一行文字：aside 不参与路由，主窗口已经参与。
   if (ad) {
     let display
     if (ad.ok) {
@@ -97,14 +92,21 @@ export function buildUsage({ auth, me, ad } = {}) {
   }
 }
 
-/**
- * /me 读取器：成功缓存 60 秒、同 token 并发合并；失败时优先回上一次的读数。
- */
+/** /me 读取器：成功缓存 60 秒、同 token 并发合并；失败回上一次读数。 */
 export function createUsageReader({ client, adKeeper, ttlMs = ME_TTL_MS, now = () => Date.now() } = {}) {
   if (!client) throw new Error("createUsageReader 需要 client")
 
   const cache = new Map()
   const inflight = new Map()
+  const MAX_ENTRIES = 64
+
+  function prune() {
+    while (cache.size > MAX_ENTRIES) {
+      const oldest = [...cache.entries()].sort((left, right) => left[1].until - right[1].until)[0]
+      if (!oldest) break
+      cache.delete(oldest[0])
+    }
+  }
 
   async function fetchMe(token) {
     const running = inflight.get(token)
@@ -124,10 +126,11 @@ export function createUsageReader({ client, adKeeper, ttlMs = ME_TTL_MS, now = (
   }
 
   async function read(auth) {
+    prune()
     const token = tokenOf(auth)
     if (!token) return { error: "未登录", windows: [] }
 
-    // 每次读额度都顺手登记账号；kick 是幂等的，不会重复取广告。
+    // 每次读额度都顺手登记账号；kick 是幂等的。
     if (adKeeper) adKeeper.kick(auth)
 
     const hit = cache.get(token)
@@ -138,6 +141,7 @@ export function createUsageReader({ client, adKeeper, ttlMs = ME_TTL_MS, now = (
     try {
       const me = await fetchMe(token)
       cache.set(token, { me, until: now() + ttlMs })
+      prune()
       return buildUsage({ auth, me, ad: adKeeper?.statusFor(auth) })
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
