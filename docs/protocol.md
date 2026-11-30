@@ -105,8 +105,8 @@ free-pi-cli 0.6.23 的真实行为（pi-ads）：
 
 ## 额度卡片（宿主契约）
 
-- 每条窗口都必须有有限的 `used`。它同时是路由排序输入。
-- `aside` 窗口只展示、不参与路由；只有账号还有别的窗口参与路由时才用。
+- 有 `used` 的窗口参与路由排序；只有 `balance` 的窗口不参与路由。
+- 没有额度字段时返回空 `windows`，不发占位窗口。
 - `resetsAt` 必须是 ISO 字符串或数字。`refill_at` 已经是 ISO；解析失败就整条不写。
 - `/me` 字段：`allowance_credits` / `remaining_credits_today` / `refill_at` / `handle` /
   `tier`。额度缓存 60 秒，同 token 并发合并。

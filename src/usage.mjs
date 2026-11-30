@@ -3,8 +3,12 @@ import { ApiError, CODES, detailOf, upstreamFailure } from "./errors.mjs"
 import { tokenOf } from "./auth.mjs"
 
 function finite(value) {
-  const n = Number(value)
-  return Number.isFinite(n) ? n : undefined
+  if (typeof value === "number") return Number.isFinite(value) ? value : undefined
+  if (typeof value === "string" && value.trim()) {
+    const n = Number(value)
+    return Number.isFinite(n) ? n : undefined
+  }
+  return undefined
 }
 
 function fmt(value) {
@@ -24,54 +28,36 @@ export function toIso(value) {
   return undefined
 }
 
-function ageText(ms) {
-  if (!Number.isFinite(ms)) return ""
-  const seconds = Math.max(0, Math.round(ms / 1000))
-  if (seconds < 90) return `${seconds} 秒前`
-  return `${Math.round(seconds / 60)} 分钟前`
-}
-
-export function buildUsage({ auth, me, ad } = {}) {
+export function buildUsage({ auth, me } = {}) {
   const windows = []
 
   const allowance = finite(me?.allowance_credits)
   const remaining = finite(me?.remaining_credits_today)
 
-  let used = 0
+  let quota
   if (allowance !== undefined && allowance > 0 && remaining !== undefined) {
-    used = Math.max(0, ((allowance - remaining) / allowance) * 100)
-  } else if (remaining !== undefined && remaining <= 0) {
-    used = 100
-  }
-
-  const quota = {
-    name: "今日额度",
-    used,
-  }
-  if (allowance !== undefined && allowance > 0 && remaining !== undefined) {
-    quota.amount = Math.max(0, allowance - remaining)
-    quota.limit = allowance
-    quota.unit = "积分"
-    quota.display = `${fmt(remaining)} / ${fmt(allowance)} 积分`
-  } else if (remaining !== undefined) {
-    quota.display = `${fmt(remaining)} 积分（上限未知）`
-  } else {
-    quota.display = "额度未知"
-  }
-  const resetsAt = toIso(me?.refill_at)
-  if (resetsAt) quota.resetsAt = resetsAt
-  windows.push(quota)
-
-  if (ad) {
-    let display
-    if (ad.ok) {
-      display = `正常${Number.isFinite(ad.ageMs) ? ` · ${ageText(ad.ageMs)}` : ""}`
-    } else if (ad.running || (!ad.at && !ad.error)) {
-      display = "检查中…"
-    } else {
-      display = `待刷新${ad.error ? `：${String(ad.error).slice(0, 80)}` : ""}`
+    const amount = Math.max(0, allowance - remaining)
+    quota = {
+      name: "今日额度",
+      used: (amount / allowance) * 100,
+      amount,
+      limit: allowance,
+      unit: "积分",
+      display: `${fmt(remaining)} / ${fmt(allowance)} 积分`,
     }
-    windows.push({ name: "广告保活", used: 0, aside: true, display })
+  } else if (remaining !== undefined) {
+    quota = {
+      name: "今日额度",
+      balance: remaining,
+      unit: "积分",
+      display: `${fmt(remaining)} 积分（上限未知）`,
+    }
+  }
+
+  if (quota) {
+    const resetsAt = toIso(me?.refill_at)
+    if (resetsAt) quota.resetsAt = resetsAt
+    windows.push(quota)
   }
 
   return {
@@ -122,20 +108,20 @@ export function createUsageReader({ client, adKeeper, ttlMs = ME_TTL_MS, now = (
 
     const hit = cache.get(token)
     if (hit && now() < hit.until) {
-      return buildUsage({ auth, me: hit.me, ad: adKeeper?.statusFor(auth) })
+      return buildUsage({ auth, me: hit.me })
     }
 
     try {
       const me = await fetchMe(token)
       cache.set(token, { me, until: now() + ttlMs })
       prune()
-      return buildUsage({ auth, me, ad: adKeeper?.statusFor(auth) })
+      return buildUsage({ auth, me })
     } catch (error) {
       if (error instanceof ApiError && error.status === 401) {
         cache.delete(token)
         return { error: "登录已失效，请重新登录", signIn: "expired", windows: [] }
       }
-      if (hit?.me) return buildUsage({ auth, me: hit.me, ad: adKeeper?.statusFor(auth) })
+      if (hit?.me) return buildUsage({ auth, me: hit.me })
       return { error: String(error?.message ?? error), windows: [] }
     }
   }

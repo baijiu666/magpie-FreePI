@@ -17,28 +17,21 @@ test("今日额度：used / amount / limit / display / resetsAt 都对", () => {
   const usage = buildUsage({
     auth: { accountId: "999AAAXXX" },
     me: ME,
-    ad: { ok: true, ageMs: 42_000, error: "" },
   })
 
+  assert.equal(usage.windows.length, 1)
   const quota = usage.windows[0]
   assert.equal(quota.name, "今日额度")
   assert.ok(Math.abs(quota.used - (11 / 15_000) * 100) < 1e-9)
   assert.equal(quota.amount, 11)
   assert.equal(quota.limit, 15_000)
   assert.equal(quota.unit, "积分")
+  assert.equal(quota.balance, undefined)
   assert.equal(quota.display, "14,989 / 15,000 积分")
   assert.equal(quota.resetsAt, "2026-11-13T00:00:00.000Z")
   assert.equal(quota.aside, undefined)
   assert.equal(usage.user, "999AAAXXX")
   assert.equal(usage.plan, "young")
-
-  const ad = usage.windows[1]
-  assert.equal(ad.name, "广告保活")
-  assert.equal(ad.aside, true)
-  assert.equal(ad.used, 0)
-  assert.equal(ad.amount, undefined)
-  assert.equal(ad.limit, undefined)
-  assert.match(ad.display, /^正常/u)
 })
 
 test("额度耗尽：used 给 100，不把耗尽账号排到队首", () => {
@@ -49,41 +42,58 @@ test("额度耗尽：used 给 100，不把耗尽账号排到队首", () => {
   assert.equal(usage.windows[0].amount, 15_000)
 })
 
-test("上限缺失：仍然给有限 used；耗尽时按 100 处理", () => {
-  const zero = buildUsage({ me: { remaining_credits_today: 0 } })
-  assert.equal(zero.windows[0].used, 100)
+test("上限未知但有剩余：只给钱包窗口，不伪造 used", () => {
   const some = buildUsage({ me: { remaining_credits_today: 500 } })
-  assert.equal(some.windows[0].used, 0)
-  assert.match(some.windows[0].display, /上限未知/u)
+  const window = some.windows[0]
+  assert.equal(window.name, "今日额度")
+  assert.equal(window.balance, 500)
+  assert.equal(window.unit, "积分")
+  assert.equal(window.display, "500 积分（上限未知）")
+  assert.equal(window.used, undefined)
+  assert.equal(window.amount, undefined)
+  assert.equal(window.limit, undefined)
+  assert.equal(window.aside, undefined)
+
+  const zero = buildUsage({ me: { remaining_credits_today: 0 } })
+  assert.equal(zero.windows[0].balance, 0)
+  assert.equal(zero.windows[0].used, undefined)
+
+  const zeroAllowance = buildUsage({ me: { allowance_credits: 0, remaining_credits_today: 7 } })
+  assert.equal(zeroAllowance.windows[0].balance, 7)
+  assert.equal(zeroAllowance.windows[0].used, undefined)
 })
 
-test("任何情况下第一条窗口都有有限的 used（路由要读）", () => {
-  for (const me of [ME, {}, { allowance_credits: 0, remaining_credits_today: 0 }, { allowance_credits: null, remaining_credits_today: null }]) {
+test("限额与剩余都未知：不画任何窗口", () => {
+  for (const me of [undefined, {}, { allowance_credits: null, remaining_credits_today: null }]) {
     const usage = buildUsage({ me })
-    assert.ok(Number.isFinite(usage.windows[0].used), JSON.stringify(me))
+    assert.deepEqual(usage.windows, [], JSON.stringify(me))
   }
+
+  const withUser = buildUsage({ auth: { accountId: "999AAAXXX" }, me: { handle: "999AAAXXX", tier: "young" } })
+  assert.deepEqual(withUser.windows, [])
+  assert.equal(withUser.user, "999AAAXXX")
+  assert.equal(withUser.plan, "young")
+})
+
+test("只有给了 used 的窗口参与路由", () => {
+  const full = buildUsage({ me: ME })
+  assert.ok(Number.isFinite(full.windows[0].used))
+
+  const wallet = buildUsage({ me: { remaining_credits_today: 42 } })
+  assert.equal(wallet.windows[0].used, undefined)
+  assert.equal(wallet.windows[0].aside, undefined)
 })
 
 test("refill_at 解析不了就不写 resetsAt，绝不把原样字符串塞进去", () => {
   const usage = buildUsage({ me: { allowance_credits: 10, remaining_credits_today: 5, refill_at: "not a date" } })
   assert.equal(usage.windows[0].resetsAt, undefined)
+  const wallet = buildUsage({ me: { remaining_credits_today: 5, refill_at: "not a date" } })
+  assert.equal(wallet.windows[0].resetsAt, undefined)
   assert.equal(toIso("2026-11-13T00:00:00.000Z"), "2026-11-13T00:00:00.000Z")
   assert.equal(toIso(1_764_000_000), new Date(1_764_000_000_000).toISOString())
 })
 
-test("首次检查中显示「检查中…」，而不是当成失败", () => {
-  const usage = buildUsage({ me: ME, ad: { ok: false, running: true, at: 0, error: "", ageMs: null } })
-  assert.equal(usage.windows[1].display, "检查中…")
-})
-
-test("广告失败显示待刷新，且错误被截断", () => {
-  const usage = buildUsage({ me: ME, ad: { ok: false, error: "x".repeat(500), ageMs: null } })
-  const ad = usage.windows[1]
-  assert.match(ad.display, /^待刷新/u)
-  assert.ok(ad.display.length < 300)
-})
-
-test("没有广告状态就不画广告窗口", () => {
-  const usage = buildUsage({ me: ME, ad: null })
-  assert.equal(usage.windows.length, 1)
+test("钱包窗口也带 resetsAt", () => {
+  const wallet = buildUsage({ me: { remaining_credits_today: 5, refill_at: "2026-11-13T00:00:00.000Z" } })
+  assert.equal(wallet.windows[0].resetsAt, "2026-11-13T00:00:00.000Z")
 })
