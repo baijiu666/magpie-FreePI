@@ -25,6 +25,7 @@ import { createAdKeeper } from "./src/ads.mjs"
 import { createUsageReader } from "./src/usage.mjs"
 import { createCatalogReader } from "./src/catalog.mjs"
 import { createRelay } from "./src/relay.mjs"
+import { CODES, errorResponse } from "./src/errors.mjs"
 
 const VERSION = createRequire(import.meta.url)("./package.json").version
 
@@ -140,15 +141,23 @@ export const FreePiPlugin = async (_ctx = {}, options = {}) => {
       // ═══ ④ 请求接管 ═══════════════════════════════════════════════════
       async loader(getAuth) {
         const auth = await getAuth()
-        if (!tokenOf(auth)) return {}
-        // CLI 的 session_start：首次加载就取一条 launch banner。
-        adKeeper.kick(auth)
-
-        return {
+        const loaderBase = {
           baseURL: BASE,
           // 鉴权头由 fetch 自己加（oauth 读 access，api 读 key）。
           apiKey: "",
           headers: { "user-agent": `magpie-freepi/${VERSION}` },
+        }
+        if (!tokenOf(auth)) {
+          return {
+            ...loaderBase,
+            fetch: async () => errorResponse(401, CODES.signInRequired, "还没有登录 free-pi"),
+          }
+        }
+        // CLI 的 session_start：首次加载就取一条 launch banner。
+        adKeeper.kick(auth)
+
+        return {
+          ...loaderBase,
           fetch: createRelay({ getAuth, client, adKeeper, catalogReader }),
         }
       },

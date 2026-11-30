@@ -91,7 +91,7 @@ export function createCatalogReader({ client, ttlMs = CATALOG_TTL_MS, failureTtl
       cache.delete(oldest[0])
     }
     while (failures.size > MAX_ENTRIES) {
-      const oldest = [...failures.entries()].sort((left, right) => left[1] - right[1])[0]
+      const oldest = [...failures.entries()].sort((left, right) => left[1].at - right[1].at)[0]
       if (!oldest) break
       failures.delete(oldest[0])
     }
@@ -121,8 +121,11 @@ export function createCatalogReader({ client, ttlMs = CATALOG_TTL_MS, failureTtl
       failures.delete(key)
       prune()
       return models
-    } catch {
-      failures.set(key, now())
+    } catch (error) {
+      failures.set(key, {
+        at: now(),
+        message: String(error?.message ?? error ?? "").slice(0, 120),
+      })
       prune()
       return cache.get(key)?.models ?? null
     }
@@ -138,7 +141,7 @@ export function createCatalogReader({ client, ttlMs = CATALOG_TTL_MS, failureTtl
     if (hit && now() - hit.at < ttlMs) return hit.models
 
     const failedAt = failures.get(key)
-    if (failedAt && now() - failedAt < failureTtlMs) return hit?.models ?? null
+    if (failedAt && now() - failedAt.at < failureTtlMs) return hit?.models ?? null
 
     if (hit) {
       // 旧表已经能用了；刷新在后台跑，失败也不影响本次返回。

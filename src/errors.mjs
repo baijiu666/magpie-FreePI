@@ -12,6 +12,7 @@ export const CODES = Object.freeze({
   rateLimited: "rate_limited",
   upstreamUnavailable: "upstream_unavailable",
   upstreamTimeout: "upstream_timeout",
+  clientCanceled: "client_canceled",
   upstreamError: "upstream_error",
   internalError: "internal_error",
   notImplemented: "not_implemented",

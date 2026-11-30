@@ -41,11 +41,8 @@ function parseErrorBody(text) {
 }
 
 function responseFrom(status, text, headers) {
-  const h = new Headers()
-  const type = headers?.get?.("content-type")
-  h.set("content-type", type || "application/json; charset=utf-8")
-  const retryAfter = headers?.get?.("retry-after")
-  if (retryAfter) h.set("retry-after", retryAfter)
+  const h = new Headers(headers)
+  h.set("content-type", headers?.get?.("content-type") || "application/json; charset=utf-8")
   return new Response(text, { status, headers: h })
 }
 
@@ -148,7 +145,7 @@ export function createRelay({
       } catch (error) {
         const err = asApiError(error)
         if (signal?.aborted) {
-          return errorResponse(504, CODES.upstreamTimeout, "客户端已取消请求")
+          return errorResponse(499, CODES.clientCanceled, "客户端已取消请求")
         }
         if (err.status === 504) {
           return errorResponse(504, CODES.upstreamTimeout, `等待 free-pi 超时：${err.message}`)

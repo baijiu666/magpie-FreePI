@@ -1,8 +1,6 @@
 // src/provider.mjs —— free-pi 的固定事实：地址、请求头、免费模型表、图标。
 //
-// 来源只有两处：
-//   · 早期的 Python 反代（本插件已取代，原目录已删除）
-//   · 2026-11-12 对 api.freepi.ai 的真机实测
+// 来源：2026-11-12 对 api.freepi.ai 的真机实测。
 //
 // 上游没有 /v1/models（实测 404），所以模型表必须静态写死；新增免费模型时改
 // MODEL_DEFS 一处，config 与 provider.models 会同时生效。
@@ -23,15 +21,15 @@ export const SDK = "@ai-sdk/openai-compatible"
  */
 export const CLIENT_VERSION = "0.6.23"
 
-/** /me 额度缓存：60 秒（反代同值）。 */
+/** /me 额度缓存：60 秒。 */
 export const ME_TTL_MS = 60_000
-/** 单轮对话墙钟：反代给 600 秒。 */
+/** 单轮对话墙钟：600 秒。 */
 export const CHAT_TIMEOUT_MS = 600_000
 /** 普通 JSON 请求超时。 */
 export const REQUEST_TIMEOUT_MS = 30_000
 
 /**
- * 插件图标：与反代面板同一个 π。
+ * 插件图标：π。
  * ⚠ 两处都要写：auth.icon 管供应商卡片，package.json 的 magpie.icon 管插件卡片。
  */
 export const ICON =

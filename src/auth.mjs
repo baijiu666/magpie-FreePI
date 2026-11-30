@@ -126,6 +126,12 @@ export async function startDeviceFlow({ client }) {
         networkErrors = 0
 
         if (r.status === 200 && r.data?.token) return String(r.data.token)
+        if (r.status === 200) {
+          throw new ApiError("设备码登录返回成功但没有 token，请重新发起登录", {
+            status: 502,
+            code: CODES.upstreamError,
+          })
+        }
         const code = String(r.data?.code ?? "").toLowerCase()
         if (code === "slow_down") {
           wait += 5_000
