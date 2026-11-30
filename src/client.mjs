@@ -1,5 +1,3 @@
-// 对 api.freepi.ai 的唯一出口；端点与请求头见 docs/protocol.md。
-
 import { ORIGIN, CLIENT_VERSION, CONSENT_VERSION, REQUEST_TIMEOUT_MS, CHAT_TIMEOUT_MS } from "./provider.mjs"
 
 function localeDefaults() {
@@ -12,7 +10,6 @@ function localeDefaults() {
 }
 
 const LOCALE = localeDefaults()
-// 官方 CLI 的 authedFetch 在 /ads/next 上用运行时平台 / 架构 / 时区 / locale。
 const APP_HEADERS = Object.freeze({
   "x-client-version": CLIENT_VERSION,
   "x-client-os": process.platform || "win32",
@@ -35,7 +32,6 @@ async function readJson(res) {
   try {
     text = await res.text()
   } catch {
-    // 读失败也照样把 status 交给调用方。
   }
   let data = null
   try {
@@ -92,7 +88,6 @@ export function createClient({ fetchImpl = globalThis.fetch } = {}) {
       return readJson(await request("/auth/github/device", { method: "POST", body: {}, appHeaders: false }))
     },
 
-    /** 设备码登录轮询。pending 时上游回 4xx + code，不当异常。 */
     async deviceToken(sessionId, { signal } = {}) {
       return readJson(await request("/auth/token", {
         method: "POST",
@@ -106,7 +101,6 @@ export function createClient({ fetchImpl = globalThis.fetch } = {}) {
       return readJson(await request("/me", { token, appHeaders: false, signal }))
     },
 
-    /** 官方 CLI 的模型目录；响应形状见 docs/protocol.md。 */
     async clientVersion(token, { signal } = {}) {
       return readJson(await request("/client-version", {
         token,
@@ -137,7 +131,6 @@ export function createClient({ fetchImpl = globalThis.fetch } = {}) {
       }))
     },
 
-    /** 只 next 不 impression 不算看完；imp_fired 只在真打了 Gravity imp_url 时为 true。 */
     async adsImpression(token, session, ad, { signal, impFired = false } = {}) {
       return readJson(await request("/ads/impression", {
         method: "POST",
@@ -164,7 +157,6 @@ export function createClient({ fetchImpl = globalThis.fetch } = {}) {
       }))
     },
 
-    /** 成功时返回原始 Response；流式 body 直接交给宿主，这里不读。 */
     async chat({ token, bodyText, stream, signal, headers, timeout = CHAT_TIMEOUT_MS }) {
       return request("/v1/chat/completions", {
         method: "POST",
