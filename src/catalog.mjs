@@ -1,5 +1,3 @@
-// 官方 CLI 的模型目录；响应形状与缓存规则见 docs/protocol.md。
-
 import { modelEntry } from "./provider.mjs"
 import { tokenOf } from "./auth.mjs"
 import { messageOfBody } from "./errors.mjs"
@@ -7,7 +5,6 @@ import { messageOfBody } from "./errors.mjs"
 const CATALOG_TTL_MS = 10 * 60_000
 const CATALOG_FAILURE_TTL_MS = 30_000
 
-/** display_name 偶尔带用量后缀；rate 胶囊会单独显示用量。 */
 function cleanName(value) {
   return String(value ?? "")
     .replace(/\s*·\s*🔥?\s*Free Unlimited: limited time\s*$/iu, "")
@@ -26,7 +23,6 @@ export function catalogName(model) {
   return parts.filter(Boolean).join(" · ")
 }
 
-/** 返回 null 表示不列：unavailable 的模型选中必报错。 */
 export function entryFromCatalog(model, { defaultId } = {}) {
   const id = String(model?.id ?? "").trim()
   if (!id || model?.unavailable === true) return null
@@ -48,7 +44,6 @@ export function entryFromCatalog(model, { defaultId } = {}) {
 export function modelsFromCatalog(catalog, { defaultId } = {}) {
   const out = {}
   const list = Array.isArray(catalog?.models) ? catalog.models : []
-  // CLI 的默认是 models[0]（第一条非 defense）。
   const firstMain = list.find((m) => m?.section !== "defense" && m?.unavailable !== true)
   const chosenDefault = defaultId ?? (firstMain?.id ? String(firstMain.id) : "")
   for (const model of list) {
@@ -58,7 +53,6 @@ export function modelsFromCatalog(catalog, { defaultId } = {}) {
   return out
 }
 
-/** 按账号缓存；失败回上次成功的表，再不行回 null 让调用方用静态兜底。 */
 export function createCatalogReader({ client, ttlMs = CATALOG_TTL_MS, failureTtlMs = CATALOG_FAILURE_TTL_MS, now = () => Date.now() } = {}) {
   if (!client) throw new Error("createCatalogReader 需要 client")
 
@@ -127,7 +121,6 @@ export function createCatalogReader({ client, ttlMs = CATALOG_TTL_MS, failureTtl
     if (failedAt && now() - failedAt.at < failureTtlMs) return hit?.models ?? null
 
     if (hit) {
-      // 旧表能用；刷新在后台跑，失败不影响本次返回。
       refresh(token, key, defaultId).catch(() => {})
       return hit.models
     }

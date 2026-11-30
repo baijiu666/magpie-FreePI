@@ -1,32 +1,24 @@
-// free-pi 的固定事实：地址、请求头、免费模型表、图标。细节见 docs/protocol.md。
-
 export const PROVIDER = "freepi"
 export const PROVIDER_NAME = "free-pi"
 
-/** 协议根地址。chat 在 /v1/chat/completions，账号/广告/登录都在根下。 */
 export const ORIGIN = "https://api.freepi.ai"
-/** magpie 的 provider.api / loader.baseURL。 */
 export const BASE = `${ORIGIN}/v1`
 
 export const SDK = "@ai-sdk/openai-compatible"
 
-/** 上游 2026-11-18 要求最低 0.6.21；插件用 npm 最新 0.6.23。 */
 export const CLIENT_VERSION = "0.6.23"
 
 export const ME_TTL_MS = 60_000
 export const CHAT_TIMEOUT_MS = 600_000
 export const REQUEST_TIMEOUT_MS = 30_000
 
-/** 必须与 package.json 的 magpie.icon 一致。 */
 export const ICON =
   "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxMjggMTI4Ij48ZGVmcz48bGluZWFyR3JhZGllbnQgaWQ9ImciIHgxPSIwIiB5MT0iMCIgeDI9IjEiIHkyPSIxIj48c3RvcCBvZmZzZXQ9IjAiIHN0b3AtY29sb3I9IiM1YjhjZmYiLz48c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiM3YzVjZmYiLz48L2xpbmVhckdyYWRpZW50PjwvZGVmcz48cmVjdCB3aWR0aD0iMTI4IiBoZWlnaHQ9IjEyOCIgcng9IjI4IiBmaWxsPSJ1cmwoI2cpIi8+PHRleHQgeD0iNjQiIHk9Ijg5IiBmb250LWZhbWlseT0iR2VvcmdpYSwgJ1RpbWVzIE5ldyBSb21hbicsIHNlcmlmIiBmb250LXNpemU9IjcyIiBmb250LXdlaWdodD0iNzAwIiB0ZXh0LWFuY2hvcj0ibWlkZGxlIiBmaWxsPSIjZmZmIj4mIzk2MDs8L3RleHQ+PC9zdmc+"
 
-/** 官方 CLI 的模型事实与静态兜底，见 docs/protocol.md「模型目录」。 */
 export const CLI_CONTEXT_WINDOW = 200_000
 export const CLI_MAX_OUTPUT = 32_768
 export const CONSENT_VERSION = "4"
 
-/** 实测/站点确认的多模态输入；没列出的模型一律 text-only。 */
 export const MODEL_INPUTS = Object.freeze({
   "deepseek-v4.1-flash": ["text", "image"],
   "glm-5.3-flash": ["text", "image", "video"],
@@ -86,7 +78,6 @@ export function modelEntry(def) {
     ...(def.rate ? { rate: def.rate } : {}),
     ...(def.default ? { default: true } : {}),
     limit: { context: CLI_CONTEXT_WINDOW, output: CLI_MAX_OUTPUT },
-    // config 静态表读 tool_call，provider.models 读 toolcall。两个都写。
     tool_call: true,
     toolcall: true,
     attachment,

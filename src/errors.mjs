@@ -1,5 +1,3 @@
-// 错误语义；词表与出口见 ERROR-CODES.md。
-
 export const CODES = Object.freeze({
   signInRequired: "sign_in_required",
   sessionExpired: "session_expired",
@@ -22,7 +20,6 @@ export class ApiError extends Error {
   }
 }
 
-/** 上游 body 里的 code（顶层或 error.code）。 */
 export function codeOfBody(data) {
   const code = data?.code ?? data?.error?.code
   return code === null || code === undefined ? "" : String(code)
@@ -54,7 +51,6 @@ export function asApiError(error) {
   return new ApiError(message, { status: 502, code: CODES.internalError })
 }
 
-/** 非 2xx 的 OpenAI 形状响应；所有错误出口都走这里。 */
 export function errorResponse(status, code, message, headers = {}) {
   const payload = {
     error: {

@@ -1,5 +1,3 @@
-// /me → magpie 额度卡片；窗口规矩见 docs/protocol.md。
-
 import { ME_TTL_MS } from "./provider.mjs"
 import { ApiError, CODES, detailOf, upstreamFailure } from "./errors.mjs"
 import { tokenOf } from "./auth.mjs"
@@ -13,7 +11,6 @@ function fmt(value) {
   return Number.isFinite(value) ? value.toLocaleString("en-US") : "—"
 }
 
-/** 厂商时间 → ISO；解析不了返回 undefined，不把原样字符串塞给 magpie。 */
 export function toIso(value) {
   if (typeof value === "number" && Number.isFinite(value)) {
     const ms = value < 1e12 ? value * 1000 : value
@@ -34,12 +31,6 @@ function ageText(ms) {
   return `${Math.round(seconds / 60)} 分钟前`
 }
 
-/**
- * @param {object} args
- * @param {object} args.auth
- * @param {object} args.me
- * @param {object|null} args.ad
- */
 export function buildUsage({ auth, me, ad } = {}) {
   const windows = []
 
@@ -50,7 +41,6 @@ export function buildUsage({ auth, me, ad } = {}) {
   if (allowance !== undefined && allowance > 0 && remaining !== undefined) {
     used = Math.max(0, ((allowance - remaining) / allowance) * 100)
   } else if (remaining !== undefined && remaining <= 0) {
-    // 上限拿不到但已经耗尽：合成 100%，让它沉底。
     used = 100
   }
 
@@ -72,7 +62,6 @@ export function buildUsage({ auth, me, ad } = {}) {
   if (resetsAt) quota.resetsAt = resetsAt
   windows.push(quota)
 
-  // 广告保活只做一行文字：aside 不参与路由，主窗口已经参与。
   if (ad) {
     let display
     if (ad.ok) {
@@ -92,7 +81,6 @@ export function buildUsage({ auth, me, ad } = {}) {
   }
 }
 
-/** /me 读取器：成功缓存 60 秒、同 token 并发合并；失败回上一次读数。 */
 export function createUsageReader({ client, adKeeper, ttlMs = ME_TTL_MS, now = () => Date.now() } = {}) {
   if (!client) throw new Error("createUsageReader 需要 client")
 
@@ -130,7 +118,6 @@ export function createUsageReader({ client, adKeeper, ttlMs = ME_TTL_MS, now = (
     const token = tokenOf(auth)
     if (!token) return { error: "未登录", windows: [] }
 
-    // 每次读额度都顺手登记账号；kick 是幂等的。
     if (adKeeper) adKeeper.kick(auth)
 
     const hit = cache.get(token)
@@ -148,7 +135,6 @@ export function createUsageReader({ client, adKeeper, ttlMs = ME_TTL_MS, now = (
         cache.delete(token)
         return { error: "登录已失效，请重新登录", signIn: "expired", windows: [] }
       }
-      // 接口抖一下：有旧读数就用旧的，别把卡片变成「额度未知」。
       if (hit?.me) return buildUsage({ auth, me: hit.me, ad: adKeeper?.statusFor(auth) })
       return { error: String(error?.message ?? error), windows: [] }
     }

@@ -1,9 +1,6 @@
-// token 的形状、身份与设备码登录；协议事实见 docs/protocol.md。
-
 import { ORIGIN } from "./provider.mjs"
 import { ApiError, CODES, detailOf, upstreamFailure } from "./errors.mjs"
 
-/** getAuth 的对象可能是 oauth（access）也可能是 api（key），两种都认。 */
 export function tokenOf(auth) {
   return String(auth?.access || auth?.key || "").trim()
 }
@@ -12,7 +9,6 @@ export function normalizeToken(raw) {
   return String(raw ?? "").trim().replace(/^Bearer\s+/iu, "")
 }
 
-/** 不验签，只读 payload。 */
 export function jwtPayload(token) {
   const parts = String(token ?? "").trim().split(".")
   if (parts.length < 2) return null
@@ -37,7 +33,6 @@ export function expiresAt(token, payload = jwtPayload(token)) {
   return Number.isFinite(exp) && exp > 0 ? exp * 1000 : 0
 }
 
-/** 卡片显示名用 /me 的 handle；user_id 是 UUID，只进 uid。 */
 export function handleOf(me) {
   return String(me?.handle ?? "").trim()
 }
@@ -87,7 +82,6 @@ export async function startDeviceFlow({ client }) {
     intervalMs,
     expiresInMs,
 
-    /** 轮询 /auth/token；pending 不是错误，明确的过期/拒绝立刻失败。 */
     async waitForToken({ signal, sleepImpl = sleep, now = () => Date.now() } = {}) {
       const deadline = now() + expiresInMs
       let wait = intervalMs
@@ -130,17 +124,12 @@ export async function startDeviceFlow({ client }) {
         if (r.status === 404) {
           throw new ApiError("设备码会话已失效，请重新发起登录", { status: 401, code: CODES.signInRequired })
         }
-        // 其余非 200（含上游偶发 5xx）继续轮询，直到设备码过期。
       }
       throw new ApiError("设备码已过期，请重新发起登录", { status: 401, code: CODES.signInRequired })
     },
   }
 }
 
-/**
- * token → magpie 登录态。先打一次 /me 验证并拿 handle。
- * refresh 必须在（宿主靠它判断这是 oauth 账号），值可以是空串。
- */
 export async function completeLogin(raw, { client, adKeeper } = {}) {
   const token = normalizeToken(raw)
   if (!token) throw new ApiError("登录凭据为空", { status: 400, code: CODES.invalidRequest })
@@ -171,13 +160,11 @@ export async function completeLogin(raw, { client, adKeeper } = {}) {
   const uid = String(me.user_id || payload?.sub || "")
   const auth = { access: token, uid }
 
-  // 登录成功立刻在后台刷一次 launch banner（CLI 的 session_start），不阻塞登录返回。
   if (adKeeper) adKeeper.kick(auth)
 
   return {
     type: "success",
     access: token,
-    // 没有 refresh_token；空串只是让宿主知道这是 oauth 账号。
     refresh: "",
     expires: expiresAt(token, payload),
     ...(handle ? { accountId: handle } : {}),

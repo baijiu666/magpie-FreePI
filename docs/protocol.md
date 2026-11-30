@@ -40,6 +40,8 @@ POST /v1/chat/completions  → OpenAI 兼容对话（流式/非流式）
   `expired_token` / `access_denied` / `invalid_grant` 立即失败。
 - CLI 的顺序是先提交 consent 再轮询。consent 与用户打开 GitHub 并行，
   不阻塞把授权 URL 交给 magpie。`consent_version=4`。
+- 轮询时其它非 200（含上游偶发 5xx）继续等，直到设备码过期。
+- `consent_required`（401）表示 consent 没有记录；重新登录会重新提交。
 
 ## 广告保活
 
@@ -53,6 +55,8 @@ free-pi-cli 0.6.23 的真实行为（pi-ads）：
 - 没有「每 150 秒」的定时器。150 秒是旧 Python 反代的经验值。
 - Gravity 广告先 GET 一次 `imp_url`，再上报 impression 并把 `imp_fired` 设为 true；
   其它来源不碰 `imp_url`，`imp_fired` 省略。失败不影响保活。
+- 只取 next 不上报 impression 不算看完；impression 是保活完成的判据。
+- 每个 turn 的 `x-turn-id` 是 UUID；没有 `crypto` 时退化为 `turn-<时间戳>`。
 
 插件没有终端 UI，所以 turn 按 magpie 的一次用户请求计：relay 看到请求体最后
 一条消息是 user 时调用 `noteUserTurn`，tool 续轮不重复刷广告。宿主重试同一 body
@@ -79,12 +83,16 @@ free-pi-cli 0.6.23 的真实行为（pi-ads）：
   把模型请求固定成 text；magpie 直接透传图片，所以按实测/站点详情页标：
   `deepseek-v4.1-flash` / `glm-5.3-flash` / `kimi-k3.1-pro` / `mimo-v2.6-flash`
   支持图片。
+- `display_name` 可能带 `· Free Unlimited: limited time`、`· ~Nx usage`、
+  `· unavailable` 等后缀。插件清掉后缀，再把 `section` / `note` 拼回名字。
+- 目录缓存过期后先返回旧表，后台刷新；刷新失败仍用旧表。
 
 ## 对话转发与重试
 
 - 200 的 Response 原样交回。流式 body 一个字都不读，避免把 SSE 读干。
 - 409 `concurrent_session` → `/session/reset` 后重试。
-- 429 `concurrent` → 短退避重试。
+- 429 `concurrent` → 短退避重试。`retry-after` 超过 2 秒就直接回 429，
+  让宿主换号；插件不在进程内睡很久。
 - 402/403 `ads_required` → 同步补看广告后重试，只补一次。
 - 401 → 回 `session_expired`，让 magpie 标记这个账号。
 - 403 且 code 是 `model_requires_credits` / `premium_allowance` / `reward_required`
@@ -102,10 +110,24 @@ free-pi-cli 0.6.23 的真实行为（pi-ads）：
 - `resetsAt` 必须是 ISO 字符串或数字。`refill_at` 已经是 ISO；解析失败就整条不写。
 - `/me` 字段：`allowance_credits` / `remaining_credits_today` / `refill_at` / `handle` /
   `tier`。额度缓存 60 秒，同 token 并发合并。
+- `/me` 的 `user_id` 是 UUID；`handle` 是显示名。
+
+## 宿主契约（插件侧）
+
+- `config`：用户已在 plugins.json 配了 provider 段就不覆盖它。未登录时也要给
+  `models`，否则界面显示 0 models。
+- 粘贴 token 分支用空 `url` + `opened: true`，阻止宿主打开 `about:blank`。
+- `loader` 的 `apiKey` 留空；`authorization` 由插件 `fetch` 自己加。
+- oauth 登录结果必须有 `refresh` 字段，值可以是空串；宿主靠它判断 oauth 账号。
+- `getAuth()` 可能返回 oauth（`access`）或 api（`key`），两种都读。
+- config 的静态表读 `tool_call`，`provider.models` 读 `toolcall`；两个字段都写。
+- `ICON` 必须与 package.json 的 `magpie.icon` 一致。
+- OpenAI SDK 传 body 可能是 string / Uint8Array / ArrayBuffer / ReadableStream / Request。
 
 ## 错误语义
 
 - 每个出口都带 status + code + 有信息量的 message。
+- 上游 code 可能在顶层 `code`，也可能在 `error.code`。
 - 登录失效才用 401；模型级错误用 404，不拿 401 顶。
 - 超时 / 连不上落 503 / 504（可重试），不落 502（宿主不换号）。
 - 词表与出口见 ERROR-CODES.md。

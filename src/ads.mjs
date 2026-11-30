@@ -1,5 +1,3 @@
-// 按官方 CLI 的节奏取广告并上报曝光。完整行为见 docs/protocol.md「广告保活」。
-
 import { sessionIdOf, tokenOf } from "./auth.mjs"
 import { newTurnId } from "./ids.mjs"
 
@@ -24,7 +22,6 @@ function isGravityImpUrl(raw) {
   }
 }
 
-/** Gravity 广告先 GET 一次 imp_url，再上报 impression 并把 imp_fired 设为 true。 */
 export async function fireGravityImpression(fetchImpl, ad) {
   if (ad?.source !== "gravity" || !isGravityImpUrl(ad?.imp_url)) return false
   try {
@@ -45,7 +42,6 @@ function blankSlot() {
 export function createAdKeeper({ client, fetchImpl = globalThis.fetch, now = () => Date.now(), logger } = {}) {
   if (!client) throw new Error("createAdKeeper 需要 client")
 
-  /** token → 账号状态。key 必须按账号，不能按数组下标。 */
   const accounts = new Map()
   function pruneAccounts() {
     if (accounts.size <= MAX_ACCOUNTS) return
@@ -141,7 +137,6 @@ export function createAdKeeper({ client, fetchImpl = globalThis.fetch, now = () 
       try {
         logger?.(`free-pi ${slot} 广告已上报${state.source === "gravity" ? "（Gravity）" : ""}`)
       } catch {
-        // 日志钩子坏掉不影响保活。
       }
       return statusOf(state)
     })().finally(() => {
@@ -151,7 +146,6 @@ export function createAdKeeper({ client, fetchImpl = globalThis.fetch, now = () 
     return state.running
   }
 
-  /** 每个新用户消息调用一次：banner + impression；每 5 轮再取 inline。 */
   async function noteUserTurn(auth, { fingerprint = "" } = {}) {
     const rec = register(auth)
     if (!rec) return ""
@@ -164,7 +158,6 @@ export function createAdKeeper({ client, fetchImpl = globalThis.fetch, now = () 
 
     if (rec.launchUnused) {
       rec.launchUnused = false
-      // launch banner 已成功或在途：第一条用户消息直接复用。
       if ((rec.banner.ok || rec.banner.running) && at - rec.launchedAt < LAUNCH_AD_MAX_AGE_MS) {
         rec.turns += 1
         rec.lastFingerprint = fingerprint
@@ -178,7 +171,6 @@ export function createAdKeeper({ client, fetchImpl = globalThis.fetch, now = () 
     rec.lastFingerprint = fingerprint
     rec.lastFingerprintAt = at
 
-    // banner 与模型请求并行；inline 在 banner 结束后才决定（Gravity banner 跳过 inline）。
     const banner = runSlot(rec, "banner", { turnId: rec.turnId })
     banner.catch(() => {})
     if (rec.turns % INLINE_EVERY === 0) {
@@ -191,7 +183,6 @@ export function createAdKeeper({ client, fetchImpl = globalThis.fetch, now = () 
     return rec.turnId
   }
 
-  /** 首次登记（usage/loader）时执行一次 launch banner，对应 CLI 的 session_start。 */
   function kick(auth) {
     const rec = register(auth)
     if (!rec) return null
@@ -229,6 +220,5 @@ export function createAdKeeper({ client, fetchImpl = globalThis.fetch, now = () 
     return register(auth)?.session || sessionIdOf(auth)
   }
 
-  // accounts 只给测试观察后台广告是否收尾，不是稳定 API。
   return { kick, noteUserTurn, force, turnIdFor, statusFor, sessionFor, accounts }
 }
