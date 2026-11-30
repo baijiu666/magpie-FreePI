@@ -29,7 +29,7 @@ function readJson(file) {
 
 const pkg = readJson("package.json")
 if (pkg) {
-  if (!/^[a-z0-9][a-z0-9._-]*$/u.test(pkg.name ?? "")) fail(`package.json name 不是 slug：${pkg.name}`)
+  if (!/^(@[a-z0-9][a-z0-9._~-]*\/)?[a-z0-9][a-z0-9._~-]*$/u.test(pkg.name ?? "")) fail(`package.json name 不是 slug：${pkg.name}`)
   if (!pkg.version) fail("package.json 缺 version")
   if (pkg.type !== "module") fail('package.json type 必须是 "module"')
   if (!pkg.main) fail("package.json 缺 main")

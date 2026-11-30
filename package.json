@@ -1,5 +1,5 @@
 {
-  "name": "magpie-freepi",
+  "name": "@baijiu666/magpie-freepi",
   "version": "0.1.9",
   "description": "magpie-FreePI：把 free-pi（freepi.ai）的免费模型池接进 magpie：自动看广告保活、流式透传、不再需要 Python 反代。",
   "type": "module",
@@ -13,9 +13,7 @@
     "ERROR-CODES.md",
     "CHANGELOG.md",
     "LICENSE",
-    "registry-entry.json",
-    "tests",
-    "scripts"
+    "registry-entry.json"
   ],
   "keywords": [
     "magpie",

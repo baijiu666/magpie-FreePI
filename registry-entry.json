@@ -1,5 +1,5 @@
 {
-  "package": "magpie-freepi",
+  "package": "@baijiu666/magpie-freepi",
   "name": "magpie-FreePI",
   "providers": [
     "freepi"
