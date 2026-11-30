@@ -1,12 +1,9 @@
-// src/auth.mjs —— token 的形状、身份、设备码登录。
-//
-// free-pi 只有一种凭据：Bearer token（JWT，90 天）。没有 refresh_token、
-// 没有续期端点 —— 过期只能重新登录，所以 refresh 钩子故意不实现。
+// token 的形状、身份与设备码登录；协议事实见 docs/protocol.md。
 
 import { ORIGIN } from "./provider.mjs"
 import { ApiError, CODES, detailOf, upstreamFailure } from "./errors.mjs"
 
-/** getAuth 给的对象可能是 oauth（access）也可能是 api（key）——两种都认。 */
+/** getAuth 的对象可能是 oauth（access）也可能是 api（key），两种都认。 */
 export function tokenOf(auth) {
   return String(auth?.access || auth?.key || "").trim()
 }
@@ -15,7 +12,7 @@ export function normalizeToken(raw) {
   return String(raw ?? "").trim().replace(/^Bearer\s+/iu, "")
 }
 
-/** 不验签，只读 payload：上游 JWT 的 sub / iat / exp 都是我们要的。 */
+/** 不验签，只读 payload。 */
 export function jwtPayload(token) {
   const parts = String(token ?? "").trim().split(".")
   if (parts.length < 2) return null
@@ -31,32 +28,25 @@ export function jwtPayload(token) {
   }
 }
 
-/** 厂商身份：token 里的 sub 是稳定的 user_id。 */
 export function uidOf(auth, token = tokenOf(auth)) {
   return String(auth?.uid || jwtPayload(token)?.sub || "")
 }
 
-/** JWT exp → 毫秒；没有就是 0（= 永不续期）。 */
 export function expiresAt(token, payload = jwtPayload(token)) {
   const exp = Number(payload?.exp)
   return Number.isFinite(exp) && exp > 0 ? exp * 1000 : 0
 }
 
-/**
- * 卡片上显示的名字：/me 的 handle（例如 999AAAXXX）。
- * user_id 是 UUID —— 那是身份，进 uid，绝不进 accountId。
- */
+/** 卡片显示名用 /me 的 handle；user_id 是 UUID，只进 uid。 */
 export function handleOf(me) {
   return String(me?.handle ?? "").trim()
 }
 
-/** `/ads/next` 与 chat 用的会话名。同一 token 每次启动都稳定。 */
 export function sessionIdOf(auth, token = tokenOf(auth)) {
   const uid = uidOf(auth, token).replace(/-/gu, "").slice(0, 12)
   return `magpie-${uid || "anon"}`
 }
 
-/** 可中断的 sleep（登录 poll 要在用户取消时立刻退出）。 */
 function sleep(ms, signal) {
   return new Promise((resolve, reject) => {
     if (signal?.aborted) {
@@ -75,7 +65,6 @@ function sleep(ms, signal) {
   })
 }
 
-/** 设备码登录的「发起」：POST /auth/github/device。 */
 export async function startDeviceFlow({ client }) {
   const res = await client.deviceStart()
   if (res.status !== 200 || !res.data?.session_id) {
@@ -98,10 +87,7 @@ export async function startDeviceFlow({ client }) {
     intervalMs,
     expiresInMs,
 
-    /**
-     * 轮询 /auth/token。上游的 pending 不是错误：非 200 且 code 是
-     * authorization_pending / slow_down 就继续等；明确的过期/拒绝立刻失败。
-     */
+    /** 轮询 /auth/token；pending 不是错误，明确的过期/拒绝立刻失败。 */
     async waitForToken({ signal, sleepImpl = sleep, now = () => Date.now() } = {}) {
       const deadline = now() + expiresInMs
       let wait = intervalMs
@@ -152,8 +138,8 @@ export async function startDeviceFlow({ client }) {
 }
 
 /**
- * token → magpie 登录态。会先打一次 /me 验证并拿 handle。
- * 返回的形状里 `refresh` 必须在（宿主靠它判断这是 oauth 账号），值可以是空串。
+ * token → magpie 登录态。先打一次 /me 验证并拿 handle。
+ * refresh 必须在（宿主靠它判断这是 oauth 账号），值可以是空串。
  */
 export async function completeLogin(raw, { client, adKeeper } = {}) {
   const token = normalizeToken(raw)
@@ -185,14 +171,13 @@ export async function completeLogin(raw, { client, adKeeper } = {}) {
   const uid = String(me.user_id || payload?.sub || "")
   const auth = { access: token, uid }
 
-  // 登录成功立刻在后台刷一次 launch banner（CLI 的 session_start）：不阻塞登录返回。
-  // 第一条用户消息会复用它；失败也由 chat 的 ads_required 分支兜底。
+  // 登录成功立刻在后台刷一次 launch banner（CLI 的 session_start），不阻塞登录返回。
   if (adKeeper) adKeeper.kick(auth)
 
   return {
     type: "success",
     access: token,
-    // 没有 refresh_token；这个空串只是让宿主知道「这是 oauth 账号」。
+    // 没有 refresh_token；空串只是让宿主知道这是 oauth 账号。
     refresh: "",
     expires: expiresAt(token, payload),
     ...(handle ? { accountId: handle } : {}),
