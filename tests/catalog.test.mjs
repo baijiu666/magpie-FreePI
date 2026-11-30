@@ -39,7 +39,7 @@ test("free 只给官方 Free Unlimited 的 4 个，其余带 usage_x 倍率", ()
 test("上下文/输出/reasoning/工具按 CLI；输入模态按 MODEL_INPUTS", () => {
   for (const [id, model] of Object.entries(modelsForProvider())) {
     const inputs = MODEL_INPUTS[id] ?? ["text"]
-    const attachment = inputs.some((x) => x !== "text")
+    const attachment = inputs.some((inputModality) => inputModality !== "text")
     assert.equal(model.id, id)
     assert.deepEqual(model.limit, { context: CLI_CONTEXT_WINDOW, output: CLI_MAX_OUTPUT }, id)
     assert.deepEqual(model.modalities.input, inputs, id)
@@ -54,32 +54,31 @@ test("上下文/输出/reasoning/工具按 CLI；输入模态按 MODEL_INPUTS", 
 })
 
 test("多模态只给实测/站点确认的 4 个模型", () => {
-  const m = modelsForProvider()
-  assert.deepEqual(m["deepseek-v4.1-flash"].modalities.input, ["text", "image"])
-  assert.deepEqual(m["glm-5.3-flash"].modalities.input, ["text", "image", "video"])
-  assert.deepEqual(m["kimi-k3.1-pro"].modalities.input, ["text", "image", "video"])
-  assert.deepEqual(m["mimo-v2.6-flash"].modalities.input, ["text", "image", "audio", "video"])
+  const providerModels = modelsForProvider()
+  assert.deepEqual(providerModels["deepseek-v4.1-flash"].modalities.input, ["text", "image"])
+  assert.deepEqual(providerModels["glm-5.3-flash"].modalities.input, ["text", "image", "video"])
+  assert.deepEqual(providerModels["kimi-k3.1-pro"].modalities.input, ["text", "image", "video"])
+  assert.deepEqual(providerModels["mimo-v2.6-flash"].modalities.input, ["text", "image", "audio", "video"])
   for (const id of ["deepseek-v4-flash", "particle", "deepseek-v4-pro", "solar-pro-4", "uncensored-1.2"]) {
-    assert.deepEqual(m[id].modalities.input, ["text"], id)
-    assert.equal(m[id].capabilities.input.image, false, id)
+    assert.deepEqual(providerModels[id].modalities.input, ["text"], id)
+    assert.equal(providerModels[id].capabilities.input.image, false, id)
   }
 })
 
 test("默认模型与倍率抽查", () => {
-  const m = modelsForProvider()
-  // CLI 的默认是 models[0]（catalog 第一条 main = particle）
-  assert.equal(m["particle"].default, true)
-  assert.equal(m["deepseek-v4.1-flash"].default, undefined)
-  assert.equal(m["hy4-flash"].rate, "x0.2")
-  assert.equal(m["solar-pro-4"].rate, "x1.2")
-  assert.equal(m["mimo-v2.6-flash"].rate, "x0.8")
-  assert.equal(m["qwen3.5-35b-darkbloom"].rate, "x2.1")
-  assert.equal(m["deepseek-v4-pro"].rate, "x5.9")
-  assert.equal(m["kimi-k3.1-pro"].rate, "x22")
-  assert.match(m["kimi-k3.1-pro"].name, /premium credits/u)
-  assert.match(m["abliterated-large-v2"].name, /Defense/u)
-  assert.equal(m["abliterated-large-v2"].rate, "x60")
-  assert.equal(m["deepseek-v4.1-flash-1017-ultrafast"].rate, "x1.6")
+  const providerModels = modelsForProvider()
+  assert.equal(providerModels["particle"].default, true)
+  assert.equal(providerModels["deepseek-v4.1-flash"].default, undefined)
+  assert.equal(providerModels["hy4-flash"].rate, "x0.2")
+  assert.equal(providerModels["solar-pro-4"].rate, "x1.2")
+  assert.equal(providerModels["mimo-v2.6-flash"].rate, "x0.8")
+  assert.equal(providerModels["qwen3.5-35b-darkbloom"].rate, "x2.1")
+  assert.equal(providerModels["deepseek-v4-pro"].rate, "x5.9")
+  assert.equal(providerModels["kimi-k3.1-pro"].rate, "x22")
+  assert.match(providerModels["kimi-k3.1-pro"].name, /premium credits/u)
+  assert.match(providerModels["abliterated-large-v2"].name, /Defense/u)
+  assert.equal(providerModels["abliterated-large-v2"].rate, "x60")
+  assert.equal(providerModels["deepseek-v4.1-flash-1017-ultrafast"].rate, "x1.6")
 })
 
 test("目录条目：free/usage_x/section/note/unavailable 的映射", () => {
@@ -103,10 +102,9 @@ test("目录条目：free/usage_x/section/note/unavailable 的映射", () => {
   assert.equal(models["kimi-k3.1-pro"].rate, "x22")
   assert.equal(entryFromCatalog(null), null)
 
-  // 不传 defaultId 时按 CLI 的 models[0] 自动选第一条 main（particle）
-  const auto = modelsFromCatalog(catalog)
-  assert.equal(auto.particle.default, true)
-  assert.equal(auto["uncensored-1.2"].default, undefined)
+  const autoSelected = modelsFromCatalog(catalog)
+  assert.equal(autoSelected.particle.default, true)
+  assert.equal(autoSelected["uncensored-1.2"].default, undefined)
 })
 
 test("catalogName 清理官方 name 里的用量后缀", () => {
@@ -141,16 +139,15 @@ test("createCatalogReader：缓存、stale 回退、失败负缓存、并发合�
   const reader = createCatalogReader({ client, ttlMs: 1000, failureTtlMs: 1000, now: () => clock })
   const auth = { access: "tok" }
 
-  const [a, b] = await Promise.all([reader.read(auth), reader.read(auth)])
-  assert.equal(Object.keys(a).length, 1)
-  assert.equal(Object.keys(b).length, 1)
+  const [firstRead, secondRead] = await Promise.all([reader.read(auth), reader.read(auth)])
+  assert.equal(Object.keys(firstRead).length, 1)
+  assert.equal(Object.keys(secondRead).length, 1)
   assert.equal(calls, 1, "并发只打一次上游")
 
   clock = 500
   await reader.read(auth)
   assert.equal(calls, 1, "TTL 内走缓存")
 
-  // 过期但仍有旧表：先回旧表，刷新在后台跑；失败后 30 秒内不再阻塞。
   clock = 2000
   fail = true
   const fallback = await reader.read(auth)
@@ -163,7 +160,6 @@ test("createCatalogReader：缓存、stale 回退、失败负缓存、并发合�
   assert.equal(Object.keys(negative).length, 1)
   assert.equal(calls, callsAfterFailure, "失败 TTL 内不再请求 /client-version")
 
-  // 没有旧表时返回 null，让调用方用静态兜底；同样有失败负缓存。
   const empty = createCatalogReader({ client, ttlMs: 1000, failureTtlMs: 1000, now: () => clock })
   assert.equal(await empty.read({ access: "other" }), null)
   const callsAfterEmptyFailure = calls

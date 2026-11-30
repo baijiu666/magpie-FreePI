@@ -1,13 +1,10 @@
-// tests/helpers.mjs —— 只放测试用的小工具，不参与打包。
-
 export function b64url(value) {
   const bytes = new TextEncoder().encode(JSON.stringify(value))
-  let bin = ""
-  for (const byte of bytes) bin += String.fromCharCode(byte)
-  return btoa(bin).replace(/\+/gu, "-").replace(/\//gu, "_").replace(/=+$/u, "")
+  let binaryString = ""
+  for (const byte of bytes) binaryString += String.fromCharCode(byte)
+  return btoa(binaryString).replace(/\+/gu, "-").replace(/\//gu, "_").replace(/=+$/u, "")
 }
 
-/** 造一个只有 payload 有意义的 JWT。 */
 export function makeToken(payload = {}) {
   return `${b64url({ alg: "HS256", typ: "JWT" })}.${b64url(payload)}.test-signature`
 }

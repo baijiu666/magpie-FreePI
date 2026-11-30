@@ -1,8 +1,4 @@
 #!/usr/bin/env node
-// 交付前的形状检查（不是语义测试）。
-//
-//   node scripts/check.mjs         检查当前仓库
-//   node scripts/check.mjs ../x    检查别的插件目录
 
 import fs from "node:fs"
 import path from "node:path"
@@ -52,7 +48,6 @@ for (const file of ["README.md", "ERROR-CODES.md", "CHANGELOG.md", "LICENSE"]) {
   if (!fs.existsSync(path.join(ROOT, file))) fail(`缺 ${file}`)
 }
 
-// 源码：本机路径 / 真 token / 入口唯一函数
 const sourceFiles = []
 for (const dir of [".", "src"]) {
   const base = path.join(ROOT, dir)
@@ -75,10 +70,10 @@ for (const file of sourceFiles) {
   }
 }
 
-const mod = await import(pathToFileURL(path.join(ROOT, "index.mjs")).href)
-const exportedFunctions = Object.entries(mod).filter(([, value]) => typeof value === "function")
+const pluginModule = await import(pathToFileURL(path.join(ROOT, "index.mjs")).href)
+const exportedFunctions = Object.entries(pluginModule).filter(([, value]) => typeof value === "function")
 if (exportedFunctions.length !== 1) {
-  fail(`入口必须只导出一个函数，现在有 ${exportedFunctions.length} 个：${exportedFunctions.map(([n]) => n).join(", ")}`)
+  fail(`入口必须只导出一个函数，现在有 ${exportedFunctions.length} 个：${exportedFunctions.map(([exportName]) => exportName).join(", ")}`)
 }
 
 const plugin = await exportedFunctions[0]?.[1]?.(
